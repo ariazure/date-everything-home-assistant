@@ -3,12 +3,12 @@ blueprint:
   description: |-
     Your thermostat talks like Airyn, kept quiet on purpose: lines when it switches between heating and cooling, when the air gets too dry or humid, when it drops offline and comes back, and filter reminders. Nothing for normal heating and cooling runs. Works with any thermostat in Home Assistant (made with a Google Nest).
 
-    The clips are not included. Make them with the free cutting tool and upload them to Media > My media > date_everything. Guide: https://github.com/SeriousBug/date-everything-home-assistant
+    The clips are not included. Make them with the free cutting tool and upload them to Media > My media > date_everything. Guide: https://github.com/ariazure/date-everything-home-assistant
   domain: automation
   author: Ari Barmore-Genc
   homeassistant:
     min_version: 2024.10.0
-  source_url: https://github.com/SeriousBug/date-everything-home-assistant/blob/main/blueprints/automation/airyn.yaml
+  source_url: https://github.com/ariazure/date-everything-home-assistant/blob/main/blueprints/automation/airyn.yaml
   input:
     thermostat:
       name: Thermostat
@@ -65,7 +65,7 @@ blueprint:
           selector:
             boolean: {}
         skip_eco:
-          name: Stay quiet while in Eco mode
+          name: Stay quiet while off or in Eco mode
           default: true
           selector:
             boolean: {}
@@ -278,7 +278,7 @@ actions:
         pool: '{{ heat_clips if trigger.to_state.state == ''heat'' else (cool_clips if trigger.to_state.state == ''cool'' else change_clips) }}'
     - if:
       - condition: template
-        value_template: '{{ mode_on and not (skip_eco and state_attr(thermostat, ''preset_mode'') == ''eco'') }}'
+        value_template: '{{ mode_on and not (skip_eco and (state_attr(thermostat, ''preset_mode'') == ''eco'' or is_state(thermostat, ''off''))) }}'
       - condition: template
         value_template: '{% set n = now().strftime(''%H:%M:%S'') %}{% set s = weekend_awake_from if now().weekday() >= 5 else awake_from %}{% if s <= awake_until %}{{ s <= n < awake_until }}{% else %}{{ n >= s or n < awake_until }}{% endif %}'
       - condition: template
@@ -286,23 +286,34 @@ actions:
       then:
       - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ pool.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ speakers }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1
   - conditions:
     - condition: trigger
       id: offline
@@ -317,23 +328,34 @@ actions:
       then:
       - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ offline_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ speakers }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1
     - wait_for_trigger:
       - trigger: state
         entity_id: !input 'thermostat'
@@ -343,7 +365,7 @@ actions:
       continue_on_timeout: false
     - if:
       - condition: template
-        value_template: '{{ offline_on and not (skip_eco and state_attr(thermostat, ''preset_mode'') == ''eco'') }}'
+        value_template: '{{ offline_on and not (skip_eco and (state_attr(thermostat, ''preset_mode'') == ''eco'' or is_state(thermostat, ''off''))) }}'
       - condition: template
         value_template: '{% set n = now().strftime(''%H:%M:%S'') %}{% set s = weekend_awake_from if now().weekday() >= 5 else awake_from %}{% if s <= awake_until %}{{ s <= n < awake_until }}{% else %}{{ n >= s or n < awake_until }}{% endif %}'
       - condition: template
@@ -351,30 +373,41 @@ actions:
       then:
       - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ online_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ speakers }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1
   - conditions:
     - condition: trigger
       id: air
     sequence:
     - if:
       - condition: template
-        value_template: '{{ humidity_on and not (skip_eco and state_attr(thermostat, ''preset_mode'') == ''eco'') }}'
+        value_template: '{{ humidity_on and not (skip_eco and (state_attr(thermostat, ''preset_mode'') == ''eco'' or is_state(thermostat, ''off''))) }}'
       - condition: template
         value_template: '{% set n = now().strftime(''%H:%M:%S'') %}{% set s = weekend_awake_from if now().weekday() >= 5 else awake_from %}{% if s <= awake_until %}{{ s <= n < awake_until }}{% else %}{{ n >= s or n < awake_until }}{% endif %}'
       - condition: template
@@ -382,30 +415,41 @@ actions:
       then:
       - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ air_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ speakers }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1
   - conditions:
     - condition: trigger
       id: filter_check
     sequence:
     - if:
       - condition: template
-        value_template: '{{ filter_on and not (skip_eco and state_attr(thermostat, ''preset_mode'') == ''eco'') and filter_date != '''' and states(filter_date) not in [''unknown'', ''unavailable'', ''''] and ((now().date() - (states(filter_date) | as_datetime).date()).days - filter_days) >= 0 and ((now().date() - (states(filter_date) | as_datetime).date()).days - filter_days) % filter_repeat == 0 }}'
+        value_template: '{{ filter_on and not (skip_eco and (state_attr(thermostat, ''preset_mode'') == ''eco'' or is_state(thermostat, ''off''))) and filter_date != '''' and states(filter_date) not in [''unknown'', ''unavailable'', ''''] and ((now().date() - (states(filter_date) | as_datetime).date()).days - filter_days) >= 0 and ((now().date() - (states(filter_date) | as_datetime).date()).days - filter_days) % filter_repeat == 0 }}'
       - condition: template
         value_template: '{% set n = now().strftime(''%H:%M:%S'') %}{% set s = weekend_awake_from if now().weekday() >= 5 else awake_from %}{% if s <= awake_until %}{{ s <= n < awake_until }}{% else %}{{ n >= s or n < awake_until }}{% endif %}'
       - condition: template
@@ -413,23 +457,34 @@ actions:
       then:
       - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ filter_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ speakers }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1
   - conditions:
     - condition: trigger
       id: filter_reset
@@ -455,20 +510,31 @@ actions:
       then:
       - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ filter_done_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ speakers }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1

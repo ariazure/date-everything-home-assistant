@@ -1,25 +1,25 @@
 blueprint:
   name: Date Everything! Dishy (dishwasher voice lines)
   description: |-
-    Your dishwasher talks like Dishy. Intro and a start line when a real wash starts, the Lime Dawn line when the door pops open to dry, and a victory line when it finishes. Powering it on and off, or cancelling a cycle, stays silent. Made for Samsung dishwashers in SmartThings.
+    Your dishwasher talks like Dishy. Intro and a start line when a real wash starts, the Lime Dawn line when the door pops open to dry, and a victory line when it finishes. Powering it on and off, or cancelling a cycle, stays silent. Made for Samsung dishwashers, through LocalThings or SmartThings.
 
-    The clips are not included. Make them with the free cutting tool and upload them to Media > My media > date_everything. Guide: https://github.com/SeriousBug/date-everything-home-assistant
+    The clips are not included. Make them with the free cutting tool and upload them to Media > My media > date_everything. Guide: https://github.com/ariazure/date-everything-home-assistant
   domain: automation
   author: Ari Barmore-Genc
   homeassistant:
     min_version: 2024.10.0
-  source_url: https://github.com/SeriousBug/date-everything-home-assistant/blob/main/blueprints/automation/dishy.yaml
+  source_url: https://github.com/ariazure/date-everything-home-assistant/blob/main/blueprints/automation/dishy.yaml
   input:
     machine:
       name: Dishwasher machine state
-      description: SmartThings sensor called "Machine state" (run / pause / stop).
+      description: The sensor called "Machine state", in LocalThings and in SmartThings.
       selector:
         entity:
           filter:
             domain: sensor
     job:
-      name: Dishwasher job state
-      description: SmartThings sensor called "Job state" (pre_wash / wash / rinse / drying / finish).
+      name: Dishwasher progress / job state
+      description: LocalThings calls it "Progress". SmartThings calls it "Job state".
       selector:
         entity:
           filter:
@@ -37,8 +37,8 @@ blueprint:
       icon: mdi:dishwasher
       input:
         completion:
-          name: Completion time (optional)
-          description: SmartThings "Completion time" sensor. Needed for the door-opening line.
+          name: Finish time (optional)
+          description: Needed for the door-opening line. LocalThings calls it "Estimated finish" (not "Completion time", that one is a number of minutes). SmartThings calls it "Completion time".
           default: ''
           selector:
             entity:
@@ -58,7 +58,7 @@ blueprint:
           description: Samsung dishwashers pop the door open near the end of drying.
         course:
           name: Cycle select (optional)
-          description: SmartThings "Cycle" select, to skip short cycles.
+          description: The "Cycle" select, to keep short cycles silent.
           default: ''
           selector:
             entity:
@@ -66,7 +66,8 @@ blueprint:
                 domain: select
         skip_courses:
           name: Cycles that stay silent
-          default: pre_blast, selfSanitize
+          description: 'Separated by commas. SmartThings uses names (pre_blast). LocalThings uses codes, and they can differ per model: 07 is Pre Blast and 90 is Self Clean on mine. To find yours, pick the cycle on the dishwasher and look at the Cycle select in Developer tools > States.'
+          default: pre_blast, selfSanitize, 07, 90
           selector:
             text: {}
         intro_on:
@@ -154,8 +155,12 @@ max_exceeded: silent
 triggers:
 - trigger: state
   entity_id: !input 'machine'
-  from: stop
-  to: run
+  from:
+  - stop
+  - idle
+  to:
+  - run
+  - active
 variables:
   speakers: !input 'speakers'
   folder: !input 'folder'
@@ -189,23 +194,34 @@ actions:
   then:
   - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
     timeout:
-      seconds: 45
+      seconds: 30
     continue_on_timeout: true
   - variables:
       clip: '{{ intro_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+      sent_at: '{{ now().timestamp() }}'
   - action: media_player.play_media
     target:
       entity_id: '{{ speakers }}'
     data:
       media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
       media_content_type: music
+      announce: true
     continue_on_error: true
+  - alias: The call came straight back, so wait for the clip to start and end
+    if:
+    - condition: template
+      value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+    then:
+    - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+      timeout:
+        seconds: 8
+      continue_on_timeout: true
+    - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+      timeout:
+        seconds: 30
+      continue_on_timeout: true
   - delay:
-      seconds: 2
-  - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-    timeout:
-      seconds: 60
-    continue_on_timeout: true
+      seconds: 1
 - delay:
     milliseconds: 1500
 - if:
@@ -218,31 +234,42 @@ actions:
   then:
   - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
     timeout:
-      seconds: 45
+      seconds: 30
     continue_on_timeout: true
   - variables:
       clip: '{{ start_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+      sent_at: '{{ now().timestamp() }}'
   - action: media_player.play_media
     target:
       entity_id: '{{ speakers }}'
     data:
       media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
       media_content_type: music
+      announce: true
     continue_on_error: true
+  - alias: The call came straight back, so wait for the clip to start and end
+    if:
+    - condition: template
+      value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+    then:
+    - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+      timeout:
+        seconds: 8
+      continue_on_timeout: true
+    - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+      timeout:
+        seconds: 30
+      continue_on_timeout: true
   - delay:
-      seconds: 2
-  - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-    timeout:
-      seconds: 60
-    continue_on_timeout: true
+      seconds: 1
 - alias: Wait for the door to open, the finish, or a cancel
-  wait_template: '{{ (completion != '''' and is_state(machine, ''run'') and states(job) not in [''pre_wash'', ''unknown'', ''unavailable'', ''none''] and as_timestamp(states(completion), 0) > 0 and (as_timestamp(states(completion), 0) - now().timestamp()) <= door_minutes * 60) or is_state(job, ''finish'') or is_state(machine, ''stop'') }}'
+  wait_template: '{{ (completion != '''' and states(machine) in [''run'', ''active''] and states(job) not in [''none'', ''idle'', ''unknown'', ''unavailable'', ''pre_wash'', ''prewash''] and as_timestamp(states(completion), 0) > 0 and (as_timestamp(states(completion), 0) - now().timestamp()) <= door_minutes * 60) or is_state(job, ''finish'') or states(machine) in [''stop'', ''idle''] }}'
   timeout:
     hours: 6
   continue_on_timeout: false
 - if:
   - condition: template
-    value_template: '{{ completion != '''' and is_state(machine, ''run'') and states(job) not in [''pre_wash'', ''unknown'', ''unavailable'', ''none''] and as_timestamp(states(completion), 0) > 0 and (as_timestamp(states(completion), 0) - now().timestamp()) <= door_minutes * 60 }}'
+    value_template: '{{ completion != '''' and states(machine) in [''run'', ''active''] and states(job) not in [''none'', ''idle'', ''unknown'', ''unavailable'', ''pre_wash'', ''prewash''] and as_timestamp(states(completion), 0) > 0 and (as_timestamp(states(completion), 0) - now().timestamp()) <= door_minutes * 60 }}'
   then:
   - if:
     - condition: template
@@ -254,24 +281,35 @@ actions:
     then:
     - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
       timeout:
-        seconds: 45
+        seconds: 30
       continue_on_timeout: true
     - variables:
         clip: '{{ door_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+        sent_at: '{{ now().timestamp() }}'
     - action: media_player.play_media
       target:
         entity_id: '{{ speakers }}'
       data:
         media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
         media_content_type: music
+        announce: true
       continue_on_error: true
+    - alias: The call came straight back, so wait for the clip to start and end
+      if:
+      - condition: template
+        value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+      then:
+      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+        timeout:
+          seconds: 8
+        continue_on_timeout: true
+      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+        timeout:
+          seconds: 30
+        continue_on_timeout: true
     - delay:
-        seconds: 2
-    - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-      timeout:
-        seconds: 60
-      continue_on_timeout: true
-  - wait_template: '{{ is_state(job, ''finish'') or is_state(machine, ''stop'') }}'
+        seconds: 1
+  - wait_template: '{{ is_state(job, ''finish'') or states(machine) in [''stop'', ''idle''] }}'
     timeout:
       hours: 2
     continue_on_timeout: false
@@ -290,20 +328,31 @@ actions:
   then:
   - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
     timeout:
-      seconds: 45
+      seconds: 30
     continue_on_timeout: true
   - variables:
       clip: '{{ end_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+      sent_at: '{{ now().timestamp() }}'
   - action: media_player.play_media
     target:
       entity_id: '{{ speakers }}'
     data:
       media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
       media_content_type: music
+      announce: true
     continue_on_error: true
+  - alias: The call came straight back, so wait for the clip to start and end
+    if:
+    - condition: template
+      value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+    then:
+    - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+      timeout:
+        seconds: 8
+      continue_on_timeout: true
+    - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+      timeout:
+        seconds: 30
+      continue_on_timeout: true
   - delay:
-      seconds: 2
-  - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-    timeout:
-      seconds: 60
-    continue_on_timeout: true
+      seconds: 1

@@ -1,14 +1,14 @@
 blueprint:
   name: Date Everything! Lux (light voice lines)
   description: |-
-    Lux, the ring light influencer, comments when your lights turn on, off, brighter or dimmer, and complains when one has been offline for too long. They talk on the speaker in the light's room. By default only voice commands set them off, so flipping a wall switch stays quiet.
+    Lux, the ring light influencer, comments when your lights turn on, off, brighter or dimmer, and complains when one has been offline for too long. They talk on the speaker in the light's room. You pick what sets them off: Google or Alexa voice commands, Siri and the Apple Home app, or everything.
 
-    The clips are not included. Make them with the free cutting tool and upload them to Media > My media > date_everything. Guide: https://github.com/SeriousBug/date-everything-home-assistant
+    The clips are not included. Make them with the free cutting tool and upload them to Media > My media > date_everything. Guide: https://github.com/ariazure/date-everything-home-assistant
   domain: automation
   author: Ari Barmore-Genc
   homeassistant:
     min_version: 2024.10.0
-  source_url: https://github.com/SeriousBug/date-everything-home-assistant/blob/main/blueprints/automation/lux.yaml
+  source_url: https://github.com/ariazure/date-everything-home-assistant/blob/main/blueprints/automation/lux.yaml
   input:
     lights:
       name: Lights
@@ -41,16 +41,18 @@ blueprint:
               multiple: true
         who:
           name: Who makes Lux talk
-          description: Wall switches are always ignored by the first two choices.
+          description: Wall switches only count with the last choice.
           default: voice
           selector:
             select:
               mode: list
               options:
               - value: voice
-                label: Only voice commands (needs the user ID below)
+                label: Only Google or Alexa voice commands (needs the user ID below)
+              - value: apple
+                label: Only Siri and the Apple Home app (needs HomeKit Bridge)
               - value: people
-                label: Voice, the app and automations (not wall switches)
+                label: Voice, Siri, the apps and automations (not wall switches)
               - value: everything
                 label: Everything, wall switches included
         voice_user:
@@ -185,12 +187,16 @@ triggers:
   for:
     minutes: !input 'offline_minutes'
   id: offline
+- trigger: event
+  event_type: homekit_state_change
+  id: apple
 variables:
   speakers: !input 'speakers'
   folder: !input 'folder'
   awake_from: !input 'awake_from'
   weekend_awake_from: !input 'weekend_awake_from'
   awake_until: !input 'awake_until'
+  lights: !input 'lights'
   fallback_speakers: !input 'fallback_speakers'
   who: !input 'who'
   voice_user: !input 'voice_user'
@@ -203,8 +209,14 @@ variables:
   dimmer_clips: !input 'dimmer_clips'
   offline_clips: !input 'offline_clips'
 actions:
+- condition: template
+  value_template: '{{ trigger.id != ''apple'' or (who in [''apple'', ''people''] and trigger.event.data.entity_id in lights and trigger.event.data.service in [''turn_on'', ''turn_off'']) }}'
 - variables:
-    spk: '{% set a = area_id(trigger.entity_id) %}{% set ns = namespace(here=[]) %}{% if a %}{% set an = (area_name(a) or '''') | lower %}{% for s in speakers %}{% if area_id(s) == a or (an != '''' and an in (state_attr(s, ''friendly_name'') or s) | lower) %}{% set ns.here = ns.here + [s] %}{% endif %}{% endfor %}{% endif %}{{ ns.here if ns.here else fallback_speakers }}'
+    light: '{{ trigger.event.data.entity_id if trigger.id == ''apple'' else trigger.entity_id }}'
+- variables:
+    pool: '{% if trigger.id == ''apple'' %}{% set d = trigger.event.data %}{% set to = (d.value | default('''', true) | string) | regex_findall(''brightness at ([0-9]+)'') %}{% set was = (state_attr(light, ''brightness'') | float(0)) / 2.55 %}{% set l = states[light] %}{% set moved = l is not none and l.context.id == trigger.event.context.id %}{% set flipped = moved and l.last_changed == l.last_updated %}{% if d.service == ''turn_off'' %}{{ off_clips if onoff_on and (flipped or (is_state(light, ''on'') and not moved)) else '''' }}{% elif flipped or (is_state(light, ''off'') and not moved) %}{{ on_clips if onoff_on else '''' }}{% elif bright_on and to and not moved and is_state(light, ''on'') and (to[0] | float - was) | abs >= 5 %}{{ brighter_clips if to[0] | float > was else dimmer_clips }}{% endif %}{% endif %}'
+- variables:
+    spk: '{% set a = area_id(light) %}{% set ns = namespace(here=[]) %}{% if a %}{% set an = (area_name(a) or '''') | lower %}{% for s in speakers %}{% if area_id(s) == a or (an != '''' and an in (state_attr(s, ''friendly_name'') or s) | lower) %}{% set ns.here = ns.here + [s] %}{% endif %}{% endfor %}{% endif %}{{ ns.here if ns.here else fallback_speakers }}'
 - condition: template
   value_template: '{{ spk | count > 0 }}'
 - choose:
@@ -212,7 +224,7 @@ actions:
     - condition: trigger
       id: change
     - condition: template
-      value_template: '{% set c = trigger.to_state.context %}{% if who == ''everything'' %}true{% elif who == ''voice'' %}{{ voice_user != '''' and c.user_id == voice_user }}{% else %}{{ c.user_id is not none or c.parent_id is not none }}{% endif %}'
+      value_template: '{% set c = trigger.to_state.context %}{% if who == ''everything'' %}true{% elif who == ''apple'' %}false{% elif who == ''voice'' %}{{ voice_user != '''' and c.user_id == voice_user }}{% else %}{{ c.user_id is not none or c.parent_id is not none }}{% endif %}'
     sequence:
     - variables:
         pool: '{{ on_clips if trigger.to_state.state == ''on'' else off_clips }}'
@@ -226,30 +238,41 @@ actions:
       then:
       - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ pool.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ spk }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1
   - conditions:
     - condition: trigger
       id: bright
     - condition: template
       value_template: '{{ trigger.from_state.state == ''on'' and trigger.to_state.state == ''on'' and trigger.from_state.attributes.brightness is number and trigger.to_state.attributes.brightness is number and (trigger.to_state.attributes.brightness - trigger.from_state.attributes.brightness) | abs >= 13 }}'
     - condition: template
-      value_template: '{% set c = trigger.to_state.context %}{% if who == ''everything'' %}true{% elif who == ''voice'' %}{{ voice_user != '''' and c.user_id == voice_user }}{% else %}{{ c.user_id is not none or c.parent_id is not none }}{% endif %}'
+      value_template: '{% set c = trigger.to_state.context %}{% if who == ''everything'' %}true{% elif who == ''apple'' %}false{% elif who == ''voice'' %}{{ voice_user != '''' and c.user_id == voice_user }}{% else %}{{ c.user_id is not none or c.parent_id is not none }}{% endif %}'
     sequence:
     - variables:
         pool: '{{ brighter_clips if trigger.to_state.attributes.brightness > trigger.from_state.attributes.brightness else dimmer_clips }}'
@@ -263,23 +286,34 @@ actions:
       then:
       - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ pool.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ spk }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1
   - conditions:
     - condition: trigger
       id: offline
@@ -294,22 +328,77 @@ actions:
       then:
       - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ offline_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ spk }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
+          seconds: 1
+  - conditions:
+    - condition: trigger
+      id: apple
+    - condition: template
+      value_template: '{{ pool | trim != '''' }}'
+    sequence:
+    - if:
+      - condition: template
+        value_template: '{% set n = now().strftime(''%H:%M:%S'') %}{% set s = weekend_awake_from if now().weekday() >= 5 else awake_from %}{% if s <= awake_until %}{{ s <= n < awake_until }}{% else %}{{ n >= s or n < awake_until }}{% endif %}'
+      - condition: template
+        value_template: '{{ (pool | default('''')).split('','') | map(''trim'') | reject(''eq'', '''') | list | count > 0 }}'
+      then:
       - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 60
+          seconds: 30
         continue_on_timeout: true
+      - variables:
+          clip: '{{ pool.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
+      - action: media_player.play_media
+        target:
+          entity_id: '{{ spk }}'
+        data:
+          media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
+          media_content_type: music
+          announce: true
+        continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ spk | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
+      - delay:
+          seconds: 1
+  default:
+  - stop: Nothing to say, so no pause before the next line either
 - delay:
     seconds: !input 'cooldown'

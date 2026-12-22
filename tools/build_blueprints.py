@@ -6,7 +6,7 @@ Run: python3 tools/build_blueprints.py   (needs PyYAML)"""
 import os
 import yaml
 
-REPO = "https://github.com/SeriousBug/date-everything-home-assistant"
+REPO = "https://github.com/ariazure/date-everything-home-assistant"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "blueprints", "automation")
 
 
@@ -131,6 +131,14 @@ def number(name, default, mn, mx, unit, desc=None, step=1):
 
 # ---------- shared templates ----------
 
+# Samsung appliances reach Home Assistant through LocalThings or SmartThings,
+# and the two use different words for the same thing. Accept both.
+RUNNING = ["run", "active"]            # SmartThings, LocalThings
+STOPPED = ["stop", "idle"]
+NO_JOB = ["none", "idle", "unknown", "unavailable"]
+DELAYED = ["delay_wash", "delaywash"]
+FINISHED = ["finish", "finished"]
+
 AWAKE = (
     "{% set n = now().strftime('%H:%M:%S') %}"
     "{% set s = weekend_awake_from if now().weekday() >= 5 else awake_from %}"
@@ -147,17 +155,15 @@ COMMON_VARS = {
 }
 
 
-def wait_quiet():
-    return {
-        "wait_template": "{{ speakers | select('is_state', 'playing') | list | count == 0 }}",
-        "timeout": {"seconds": 45},
-        "continue_on_timeout": True,
-    }
-
-
 def play(pool_var, gate=None, target="speakers"):
     """An `if` block that plays one random clip from the comma list in pool_var,
-    only while the house is awake, and waits until the speakers are done."""
+    only while the house is awake, and waits until the speakers are done.
+
+    Speakers differ in how they report a clip. Nest speakers say "playing" almost
+    at once. HomePods start about 3 seconds late, so checking too early looks like
+    the clip already ended and the next line cuts it off. And with announce, Music
+    Assistant only returns once the clip is over. So: if the call came straight
+    back, wait for the speaker to start, then wait for it to stop."""
     conds = [{"condition": "template", "value_template": AWAKE}]
     if gate:
         conds.insert(0, {"condition": "template", "value_template": "{{ " + gate + " }}"})
@@ -165,16 +171,18 @@ def play(pool_var, gate=None, target="speakers"):
         "condition": "template",
         "value_template": "{{ (%s | default('')).split(',') | map('trim') | reject('eq', '') | list | count > 0 }}" % pool_var,
     })
+    playing = "%s | select('is_state', 'playing') | list | count" % target
     return {
         "if": conds,
         "then": [
-            wait_quiet() if target == "speakers" else {
-                "wait_template": "{{ %s | select('is_state', 'playing') | list | count == 0 }}" % target,
-                "timeout": {"seconds": 45},
+            {
+                "wait_template": "{{ %s == 0 }}" % playing,
+                "timeout": {"seconds": 30},
                 "continue_on_timeout": True,
             },
             {"variables": {
                 "clip": "{{ %s.split(',') | map('trim') | reject('eq', '') | list | random }}" % pool_var,
+                "sent_at": "{{ now().timestamp() }}",
             }},
             {
                 "action": "media_player.play_media",
@@ -182,15 +190,27 @@ def play(pool_var, gate=None, target="speakers"):
                 "data": {
                     "media_content_id": "media-source://media_source/local/{{ folder }}/{{ clip }}",
                     "media_content_type": "music",
+                    "announce": True,
                 },
                 "continue_on_error": True,
             },
-            {"delay": {"seconds": 2}},
             {
-                "wait_template": "{{ %s | select('is_state', 'playing') | list | count == 0 }}" % target,
-                "timeout": {"seconds": 60},
-                "continue_on_timeout": True,
+                "alias": "The call came straight back, so wait for the clip to start and end",
+                "if": [{"condition": "template", "value_template": "{{ now().timestamp() - sent_at < 2.5 }}"}],
+                "then": [
+                    {
+                        "wait_template": "{{ %s > 0 }}" % playing,
+                        "timeout": {"seconds": 8},
+                        "continue_on_timeout": True,
+                    },
+                    {
+                        "wait_template": "{{ %s == 0 }}" % playing,
+                        "timeout": {"seconds": 30},
+                        "continue_on_timeout": True,
+                    },
+                ],
             },
+            {"delay": {"seconds": 1}},
         ],
     }
 
@@ -248,23 +268,27 @@ DESC_TAIL = (
 # =====================================================================
 
 dishy_inputs = {
-    "machine": entity("Dishwasher machine state", "SmartThings sensor called \"Machine state\" (run / pause / stop).", "sensor"),
-    "job": entity("Dishwasher job state", "SmartThings sensor called \"Job state\" (pre_wash / wash / rinse / drying / finish).", "sensor"),
+    "machine": entity("Dishwasher machine state", "The sensor called \"Machine state\", in LocalThings and in SmartThings.", "sensor"),
+    "job": entity("Dishwasher progress / job state", "LocalThings calls it \"Progress\". SmartThings calls it \"Job state\".", "sensor"),
     "speakers": speakers_input("Where Dishy talks. Pick your kitchen speaker."),
     "options": {
         "name": "Options",
         "icon": "mdi:dishwasher",
         "input": {
             "completion": opt_entity(
-                "Completion time (optional)",
-                "SmartThings \"Completion time\" sensor. Needed for the door-opening line.",
+                "Finish time (optional)",
+                "Needed for the door-opening line. LocalThings calls it \"Estimated finish\" (not \"Completion time\", "
+                "that one is a number of minutes). SmartThings calls it \"Completion time\".",
                 "sensor", "timestamp"),
             "door_minutes": number("Door line, minutes before the end", 5, 1, 30, "min",
                                    "Samsung dishwashers pop the door open near the end of drying."),
-            "course": opt_entity("Cycle select (optional)", "SmartThings \"Cycle\" select, to skip short cycles.", "select"),
+            "course": opt_entity("Cycle select (optional)", "The \"Cycle\" select, to keep short cycles silent.", "select"),
             "skip_courses": {
                 "name": "Cycles that stay silent",
-                "default": "pre_blast, selfSanitize",
+                "description": "Separated by commas. SmartThings uses names (pre_blast). LocalThings uses codes, and they can "
+                               "differ per model: 07 is Pre Blast and 90 is Self Clean on mine. To find yours, pick the cycle "
+                               "on the dishwasher and look at the Cycle select in Developer tools > States.",
+                "default": "pre_blast, selfSanitize, 07, 90",
                 "selector": {"text": {}},
             },
             "intro_on": toggle("Intro line when a wash starts"),
@@ -296,8 +320,8 @@ dishy_inputs = {
 }
 
 DOOR_READY = (
-    "completion != '' and is_state(machine, 'run') "
-    "and states(job) not in ['pre_wash', 'unknown', 'unavailable', 'none'] "
+    "completion != '' and states(machine) in " + str(RUNNING) + " "
+    "and states(job) not in " + str(NO_JOB + ["pre_wash", "prewash"]) + " "
     "and as_timestamp(states(completion), 0) > 0 "
     "and (as_timestamp(states(completion), 0) - now().timestamp()) <= door_minutes * 60"
 )
@@ -307,9 +331,9 @@ dishy = blueprint(
     "Date Everything! Dishy (dishwasher voice lines)",
     "Your dishwasher talks like Dishy. Intro and a start line when a real wash starts, "
     "the Lime Dawn line when the door pops open to dry, and a victory line when it finishes. "
-    "Powering it on and off, or cancelling a cycle, stays silent. Made for Samsung dishwashers in SmartThings." + DESC_TAIL,
+    "Powering it on and off, or cancelling a cycle, stays silent. Made for Samsung dishwashers, through LocalThings or SmartThings." + DESC_TAIL,
     dishy_inputs,
-    [{"trigger": "state", "entity_id": I("machine"), "from": "stop", "to": "run"}],
+    [{"trigger": "state", "entity_id": I("machine"), "from": STOPPED, "to": RUNNING}],
     [
         {"condition": "template",
          "value_template": "{{ course == '' or states(course) not in (skip_courses.split(',') | map('trim') | list) }}"},
@@ -317,12 +341,12 @@ dishy = blueprint(
         {"delay": {"milliseconds": 1500}},
         play("start_clips", gate="start_on"),
         {"alias": "Wait for the door to open, the finish, or a cancel",
-         "wait_template": "{{ (" + DOOR_READY + ") or is_state(job, 'finish') or is_state(machine, 'stop') }}",
+         "wait_template": "{{ (" + DOOR_READY + ") or is_state(job, 'finish') or states(machine) in " + str(STOPPED) + " }}",
          "timeout": {"hours": 6}, "continue_on_timeout": False},
         {"if": [{"condition": "template", "value_template": "{{ " + DOOR_READY + " }}"}],
          "then": [
              play("door_clips", gate="door_on"),
-             {"wait_template": "{{ is_state(job, 'finish') or is_state(machine, 'stop') }}",
+             {"wait_template": "{{ is_state(job, 'finish') or states(machine) in " + str(STOPPED) + " }}",
               "timeout": {"hours": 2}, "continue_on_timeout": False},
          ]},
         {"alias": "A stop right at the end still counts as a finish",
@@ -345,14 +369,18 @@ write("dishy.yaml", dishy)
 # Washford & Drysdale
 # =====================================================================
 
-WASHER_ACTIVE = "states(wm) in ['run', 'pause'] and states(wj) not in ['none', 'finish', 'unknown', 'unavailable', 'delay_wash']"
-DRYER_ACTIVE = "states(dm) in ['run', 'pause'] and states(dj) not in ['none', 'finished', 'unknown', 'unavailable']"
+WASHER_ACTIVE = "states(wm) in %s and states(wj) not in %s" % (RUNNING + ["pause"], NO_JOB + FINISHED + DELAYED)
+DRYER_ACTIVE = "states(dm) in %s and states(dj) not in %s" % (RUNNING + ["pause"], NO_JOB + FINISHED)
+# Some washers keep saying "active" after they finish, so the finish shows in the job, not the machine state.
+WASHER_CHANGED = "[states[wm].last_changed, states[wj].last_changed] | max"
+# A new load without turning the machine off: the job leaves "finish" but the machine state never changes.
+NEW_LOAD = "(trigger.id not in ['washer_again', 'dryer_again'] or (now() - states[%s].last_changed).total_seconds() > 60)"
 
 laundry_inputs = {
-    "washer_machine": entity("Washer machine state", "Washford's SmartThings \"Machine state\" sensor.", "sensor"),
-    "washer_job": entity("Washer job state", "Washford's SmartThings \"Job state\" sensor.", "sensor"),
-    "dryer_machine": entity("Dryer machine state", "Drysdale's SmartThings \"Machine state\" sensor.", "sensor"),
-    "dryer_job": entity("Dryer job state", "Drysdale's SmartThings \"Job state\" sensor.", "sensor"),
+    "washer_machine": entity("Washer machine state", "Washford's \"Machine state\" sensor, in LocalThings and in SmartThings.", "sensor"),
+    "washer_job": entity("Washer progress / job state", "LocalThings calls it \"Progress\". SmartThings calls it \"Job state\".", "sensor"),
+    "dryer_machine": entity("Dryer machine state", "Drysdale's \"Machine state\" sensor, in LocalThings and in SmartThings.", "sensor"),
+    "dryer_job": entity("Dryer progress / job state", "LocalThings calls it \"Progress\". SmartThings calls it \"Job state\".", "sensor"),
     "speakers": speakers_input("Where they talk. Pick speakers near the laundry."),
     "options": {
         "name": "Options",
@@ -360,6 +388,12 @@ laundry_inputs = {
         "input": {
             "soil": opt_entity("Washer soil level (optional)", "Plays the \"heavy\" lines for heavy loads.", "select"),
             "water_temp": opt_entity("Washer water temperature (optional)", "Adds the cold-water line.", "select"),
+            "delay_end": opt_entity("Washer delay end (optional)",
+                                    "LocalThings only. The \"Delay end\" number. The washer weighs the load before it reports "
+                                    "a delayed start, and this lets Washford know right away.", "number"),
+            "wrinkle_sensor": opt_entity("Dryer wrinkle prevent (optional)",
+                                         "LocalThings only. The \"Wrinkle prevent active\" sensor, for the wrinkle care line.",
+                                         "binary_sensor"),
             "start_on": toggle("Start lines"),
             "stage_on": toggle("Stage lines (wash, spin, cooling, wrinkle care, pause)"),
             "duo_on": toggle("Washford and Drysdale talk to each other"),
@@ -427,31 +461,38 @@ laundry = blueprint(
     "Your washer and dryer talk like Washford and Drysdale: start lines (heavy loads, cold water and "
     "delayed starts get their own), lines during the cycle, finished lines, and the two of them talking "
     "to each other when the wet clothes move to the dryer or both run at once. Made for Samsung washers "
-    "and dryers in SmartThings." + DESC_TAIL,
+    "and dryers, through LocalThings or SmartThings." + DESC_TAIL,
     laundry_inputs,
     [
-        trig({"trigger": "state", "entity_id": I("washer_machine"), "from": "stop", "to": "run"}, "washer_run"),
-        trig({"trigger": "state", "entity_id": I("washer_job"), "from": "delay_wash",
-              "not_to": ["none", "unknown", "unavailable", "delay_wash"]}, "washer_run"),
-        trig({"trigger": "state", "entity_id": I("washer_job"), "to": ["wash", "ai_wash"]}, "washer_wash"),
-        trig({"trigger": "state", "entity_id": I("washer_job"), "to": ["spin", "ai_spin"]}, "washer_spin"),
-        trig({"trigger": "state", "entity_id": I("washer_machine"), "from": "run", "to": "pause"}, "washer_pause"),
-        trig({"trigger": "state", "entity_id": I("washer_job"), "to": "finish"}, "washer_end"),
-        trig({"trigger": "state", "entity_id": I("dryer_machine"), "from": "stop", "to": "run"}, "dryer_run"),
+        trig({"trigger": "state", "entity_id": I("washer_machine"), "from": STOPPED, "to": RUNNING}, "washer_run"),
+        trig({"trigger": "state", "entity_id": I("washer_job"), "from": DELAYED,
+              "not_to": NO_JOB + DELAYED + FINISHED}, "washer_delay_over"),
+        trig({"trigger": "state", "entity_id": I("washer_job"), "from": FINISHED,
+              "not_to": NO_JOB + FINISHED}, "washer_again"),
+        trig({"trigger": "state", "entity_id": I("washer_job"), "to": ["wash", "ai_wash", "aiwash"]}, "washer_wash"),
+        trig({"trigger": "state", "entity_id": I("washer_job"), "to": ["spin", "ai_spin", "aispin"]}, "washer_spin"),
+        trig({"trigger": "state", "entity_id": I("washer_machine"), "from": RUNNING, "to": "pause"}, "washer_pause"),
+        trig({"trigger": "state", "entity_id": I("washer_job"), "to": FINISHED}, "washer_end"),
+        trig({"trigger": "state", "entity_id": I("dryer_machine"), "from": STOPPED, "to": RUNNING}, "dryer_run"),
+        trig({"trigger": "state", "entity_id": I("dryer_job"), "from": FINISHED,
+              "not_to": NO_JOB + FINISHED + ["cooling", "wrinkle_prevent"]}, "dryer_again"),
         trig({"trigger": "state", "entity_id": I("dryer_job"), "to": "cooling"}, "dryer_cool"),
         trig({"trigger": "state", "entity_id": I("dryer_job"), "to": "wrinkle_prevent"}, "dryer_wrinkle"),
-        trig({"trigger": "state", "entity_id": I("dryer_machine"), "from": "run", "to": "pause"}, "dryer_pause"),
-        trig({"trigger": "state", "entity_id": I("dryer_job"), "to": "finished"}, "dryer_end"),
+        trig({"trigger": "template", "value_template": "{{ wrinkle != '' and is_state(wrinkle, 'on') }}"}, "dryer_wrinkle"),
+        trig({"trigger": "state", "entity_id": I("dryer_machine"), "from": RUNNING, "to": "pause"}, "dryer_pause"),
+        trig({"trigger": "state", "entity_id": I("dryer_job"), "to": FINISHED}, "dryer_end"),
     ],
     [{"choose": [
-        when("washer_run",
+        when(["washer_run", "washer_delay_over", "washer_again"],
              {"delay": {"seconds": 20}},
              {"alias": "Only a real cycle (powering on with no cycle stays silent)",
               "condition": "template",
-              "value_template": "{{ states(wj) not in ['none', 'finish', 'unknown', 'unavailable'] }}"},
+              "value_template": "{{ states(wj) not in " + str(NO_JOB + FINISHED) + " and " + NEW_LOAD % "wm" + " }}"},
              {"condition": "template", "value_template": "{{ start_on }}"},
              {"choose": [
-                 {"conditions": [{"condition": "template", "value_template": "{{ is_state(wj, 'delay_wash') }}"}],
+                 {"conditions": [{"condition": "template", "value_template":
+                                  "{{ states(wj) in " + str(DELAYED) + " or (trigger.id != 'washer_delay_over' "
+                                  "and delay_end != '' and states(delay_end) | float(0) > 0) }}"}],
                   "sequence": [play("w_delay")]},
                  {"conditions": [{"condition": "template", "value_template": "{{ duo_on and " + DRYER_ACTIVE + " }}"}],
                   "sequence": [play("duo_both")]},
@@ -466,15 +507,15 @@ laundry = blueprint(
         when("washer_spin", play("w_spin", gate="stage_on")),
         when("washer_pause", play("w_pause", gate="stage_on")),
         when("washer_end", play("w_end", gate="end_on")),
-        when("dryer_run",
+        when(["dryer_run", "dryer_again"],
              {"delay": {"seconds": 10}},
              {"alias": "Only a real drying cycle", "condition": "template",
-              "value_template": "{{ states(dj) not in ['none', 'finished', 'unknown', 'unavailable'] }}"},
+              "value_template": "{{ states(dj) not in " + str(NO_JOB + FINISHED) + " and " + NEW_LOAD % "dm" + " }}"},
              {"condition": "template", "value_template": "{{ start_on }}"},
              {"choose": [
                  {"conditions": [{"condition": "template", "value_template":
-                                  "{{ duo_on and not (" + WASHER_ACTIVE + ") and states[wm] is not none "
-                                  "and (now() - states[wm].last_changed).total_seconds() < 5400 }}"}],
+                                  "{{ duo_on and not (" + WASHER_ACTIVE + ") and states[wm] is not none and states[wj] is not none "
+                                  "and (now() - (" + WASHER_CHANGED + ")).total_seconds() < 5400 }}"}],
                   "sequence": [play("duo_handoff")]},
                  {"conditions": [{"condition": "template", "value_template": "{{ duo_on and " + WASHER_ACTIVE + " }}"}],
                   "sequence": [play("duo_both")]},
@@ -487,13 +528,14 @@ laundry = blueprint(
     "queued",
     {
         "wm": I("washer_machine"), "wj": I("washer_job"), "dm": I("dryer_machine"), "dj": I("dryer_job"),
-        "soil": I("soil"), "water_temp": I("water_temp"),
+        "soil": I("soil"), "water_temp": I("water_temp"), "delay_end": I("delay_end"),
         "start_on": I("start_on"), "stage_on": I("stage_on"), "duo_on": I("duo_on"), "end_on": I("end_on"),
         "w_start": I("w_start"), "w_heavy": I("w_heavy"), "w_cold": I("w_cold"), "w_delay": I("w_delay"),
         "w_wash": I("w_wash"), "w_spin": I("w_spin"), "w_pause": I("w_pause"), "w_end": I("w_end"),
         "d_start": I("d_start"), "d_cool": I("d_cool"), "d_wrinkle": I("d_wrinkle"), "d_pause": I("d_pause"),
         "d_end": I("d_end"), "duo_handoff": I("duo_handoff"), "duo_both": I("duo_both"),
     },
+    trigger_vars={"wrinkle": I("wrinkle_sensor")},
 )
 write("washford_drysdale.yaml", laundry)
 
@@ -501,10 +543,12 @@ write("washford_drysdale.yaml", laundry)
 # Hector
 # =====================================================================
 
-AIR_BAD = ("(aq != '' and states(aq) | float(0) >= aq_level) or "
-           "(pm != '' and states(pm) in ['unhealthy', 'very_unhealthy', 'hazardous'])")
-AIR_CLEAR = ("(aq == '' or states(aq) | float(9) <= 2) and "
-             "(pm == '' or states(pm) in ['good', 'moderate']) and (aq != '' or pm != '')")
+# SmartThings gives the air quality index as 1 to 4, LocalThings as words ("Clean level").
+AQ = "{'good': 1, 'normal': 2, 'poor': 3, 'very_poor': 4}.get(states(aq), states(aq)) | float(%s)"
+AIR_BAD = ("(aq != '' and " + AQ % 0 + " >= aq_level) or "
+           "(pm != '' and states(pm) in ['unhealthy', 'very_unhealthy', 'hazardous', 'poor', 'very_poor'])")
+AIR_CLEAR = ("(aq == '' or " + AQ % 9 + " <= 2) and "
+             "(pm == '' or states(pm) in ['good', 'moderate', 'normal']) and (aq != '' or pm != '')")
 
 hector_inputs = {
     "fan": entity("Range hood fan", "Hector's fan entity.", "fan"),
@@ -513,17 +557,20 @@ hector_inputs = {
         "name": "Options",
         "icon": "mdi:fan",
         "input": {
-            "air_quality": opt_entity("Air quality index sensor (optional)",
-                                      "SmartThings \"Air quality\" sensor (1 = good, 4 = bad).", "sensor"),
-            "aq_level": number("Smoky at this air quality index or higher", 3, 1, 4, "", step=1),
-            "pm25_concern": opt_entity("PM2.5 health concern sensor (optional)",
-                                       "Reacts faster than the air quality index while you cook.", "sensor"),
+            "air_quality": opt_entity("Air quality sensor (optional)",
+                                      "LocalThings calls it \"Clean level\" (good to very poor). SmartThings calls it \"Air quality\" (1 to 4).", "sensor"),
+            "aq_level": number("Smoky at this air quality level or higher", 3, 1, 4, "",
+                               "1 = good, 2 = normal, 3 = poor, 4 = very poor.", step=1),
+            "pm25_concern": opt_entity("PM2.5 sensor (optional)",
+                                       "Reacts faster than the air quality sensor while you cook. LocalThings calls it "
+                                       "\"PM2.5 air quality\". SmartThings calls it \"PM2.5 health concern\".", "sensor"),
             "filter_usage": opt_entity("Filter usage sensor (optional)", "Percent of filter life used.", "sensor"),
             "filter_alert_at": number("Remind about the filter at", 100, 50, 100, "%"),
-            "filter_button": opt_entity("Filter reset button (optional)", "Pressing it plays a thank-you line.", "button"),
+            "filter_button": opt_entity("Filter reset button (optional)", "Pressing it plays a thank-you line. LocalThings calls it \"Reset hood filter\".", "button"),
             "long_minutes": number("\"Still running\" line after", 90, 15, 480, "min"),
             "onoff_on": toggle("Fan on and off lines"),
-            "air_on": toggle("Smoky air lines"),
+            "air_on": toggle("Smoky air lines", "While the fan is running."),
+            "nudge_on": toggle("Ask to be turned on when it's smoky and the fan is off", default=False),
             "filter_on": toggle("Filter lines"),
             "long_on": toggle("Still running line"),
             "folder": folder_input(),
@@ -564,8 +611,8 @@ hector = blueprint(
     "hector.yaml",
     "Date Everything! Hector (range hood voice lines)",
     "Your range hood talks like Hector: lines when the fan turns on and off, when the kitchen gets smoky "
-    "(and a nudge to turn him on if he's off), when the air clears, when the filter is full and when it "
-    "gets cleaned. Made for Samsung range hoods in SmartThings, but any fan works for the on/off lines." + DESC_TAIL,
+    "(he can also ask to be turned on, if you want), when the air clears, when the filter is full and when it "
+    "gets cleaned. Made for Samsung range hoods, through LocalThings or SmartThings, but any fan works for the on/off lines." + DESC_TAIL,
     hector_inputs,
     [
         trig({"trigger": "state", "entity_id": I("fan"), "from": "off", "to": "on"}, "fan_on"),
@@ -587,14 +634,14 @@ hector = blueprint(
                      "value_template": "{{ (now() - trigger.from_state.last_changed).total_seconds() >= 60 }}"}]),
         when("long", play("long_clips", gate="long_on")),
         when("air_bad",
-             {"condition": "template", "value_template": "{{ air_on }}"},
+             {"condition": "template", "value_template": "{{ air_on and (nudge_on or is_state(fan, 'on')) }}"},
              {"if": [{"condition": "state", "entity_id": I("fan"), "state": "on"}],
               "then": [play("air_clips")], "else": [play("nudge_clips")]},
              {"alias": "Wait for the air to clear",
               "wait_for_trigger": [{"trigger": "template", "value_template": "{{ " + AIR_CLEAR + " }}",
                                     "for": {"minutes": 10}}],
               "timeout": {"hours": 4}, "continue_on_timeout": False},
-             play("clear_clips")),
+             play("clear_clips", gate="nudge_on or is_state(fan, 'on')")),
         when("filter_full",
              {"condition": "template", "value_template": "{{ filter_on }}"},
              {"alias": "Say it the next time the fan turns on",
@@ -612,7 +659,7 @@ hector = blueprint(
     ]}],
     "parallel",
     {
-        "fan": I("fan"), "air_on": I("air_on"), "onoff_on": I("onoff_on"), "filter_on": I("filter_on"),
+        "fan": I("fan"), "air_on": I("air_on"), "nudge_on": I("nudge_on"), "onoff_on": I("onoff_on"), "filter_on": I("filter_on"),
         "long_on": I("long_on"),
         "on_clips": I("on_clips"), "off_clips": I("off_clips"), "air_clips": I("air_clips"),
         "nudge_clips": I("nudge_clips"), "clear_clips": I("clear_clips"), "filter_clips": I("filter_clips"),
@@ -629,7 +676,7 @@ write("hector.yaml", hector)
 # Airyn
 # =====================================================================
 
-NOT_ECO = "not (skip_eco and state_attr(thermostat, 'preset_mode') == 'eco')"
+NOT_ECO = "not (skip_eco and (state_attr(thermostat, 'preset_mode') == 'eco' or is_state(thermostat, 'off')))"
 
 airyn_inputs = {
     "thermostat": entity("Thermostat", "Airyn's climate entity.", "climate"),
@@ -643,7 +690,7 @@ airyn_inputs = {
             "dry_below": number("Too dry below", 30, 10, 50, "%"),
             "humid_above": number("Too humid above", 60, 40, 90, "%"),
             "offline_on": toggle("Offline and back online lines"),
-            "skip_eco": toggle("Stay quiet while in Eco mode", "Eco usually means nobody's home."),
+            "skip_eco": toggle("Stay quiet while off or in Eco mode", "Eco usually means nobody's home."),
             "filter_on": toggle("Filter reminders"),
             "filter_date": opt_entity(
                 "Filter last changed (optional)",
@@ -771,11 +818,12 @@ lux_inputs = {
             },
             "who": {
                 "name": "Who makes Lux talk",
-                "description": "Wall switches are always ignored by the first two choices.",
+                "description": "Wall switches only count with the last choice.",
                 "default": "voice",
                 "selector": {"select": {"mode": "list", "options": [
-                    {"value": "voice", "label": "Only voice commands (needs the user ID below)"},
-                    {"value": "people", "label": "Voice, the app and automations (not wall switches)"},
+                    {"value": "voice", "label": "Only Google or Alexa voice commands (needs the user ID below)"},
+                    {"value": "apple", "label": "Only Siri and the Apple Home app (needs HomeKit Bridge)"},
+                    {"value": "people", "label": "Voice, Siri, the apps and automations (not wall switches)"},
                     {"value": "everything", "label": "Everything, wall switches included"},
                 ]}},
             },
@@ -827,7 +875,7 @@ lux_inputs = {
 }
 
 LUX_SPK = (
-    "{% set a = area_id(trigger.entity_id) %}"
+    "{% set a = area_id(light) %}"
     "{% set ns = namespace(here=[]) %}"
     "{% if a %}{% set an = (area_name(a) or '') | lower %}"
     "{% for s in speakers %}"
@@ -839,8 +887,25 @@ LUX_SPK = (
 LUX_WHO = (
     "{% set c = trigger.to_state.context %}"
     "{% if who == 'everything' %}true"
+    "{% elif who == 'apple' %}false"
     "{% elif who == 'voice' %}{{ voice_user != '' and c.user_id == voice_user }}"
     "{% else %}{{ c.user_id is not none or c.parent_id is not none }}{% endif %}"
+)
+
+# Siri and the Apple Home app reach a light through HomeKit Bridge. The light's own change doesn't
+# say so, but the bridge fires an event just before it moves the light, while the old state still shows.
+# A few lights change so fast that the new state is already there ("moved"). On and off still work then.
+APPLE_POOL = (
+    "{% set d = trigger.event.data %}"
+    "{% set to = (d.value | default('', true) | string) | regex_findall('brightness at ([0-9]+)') %}"
+    "{% set was = (state_attr(light, 'brightness') | float(0)) / 2.55 %}"
+    "{% set l = states[light] %}"
+    "{% set moved = l is not none and l.context.id == trigger.event.context.id %}"
+    "{% set flipped = moved and l.last_changed == l.last_updated %}"
+    "{% if d.service == 'turn_off' %}{{ off_clips if onoff_on and (flipped or (is_state(light, 'on') and not moved)) else '' }}"
+    "{% elif flipped or (is_state(light, 'off') and not moved) %}{{ on_clips if onoff_on else '' }}"
+    "{% elif bright_on and to and not moved and is_state(light, 'on') and (to[0] | float - was) | abs >= 5 %}"
+    "{{ brighter_clips if to[0] | float > was else dimmer_clips }}{% endif %}"
 )
 
 lux = blueprint(
@@ -848,15 +913,21 @@ lux = blueprint(
     "Date Everything! Lux (light voice lines)",
     "Lux, the ring light influencer, comments when your lights turn on, off, brighter or dimmer, and "
     "complains when one has been offline for too long. They talk on the speaker in the light's room. "
-    "By default only voice commands set them off, so flipping a wall switch stays quiet." + DESC_TAIL,
+    "You pick what sets them off: Google or Alexa voice commands, Siri and the Apple Home app, or everything." + DESC_TAIL,
     lux_inputs,
     [
         trig({"trigger": "state", "entity_id": I("lights"), "from": ["on", "off"], "to": ["on", "off"]}, "change"),
         trig({"trigger": "state", "entity_id": I("lights"), "attribute": "brightness"}, "bright"),
         trig({"trigger": "state", "entity_id": I("lights"), "to": "unavailable",
               "for": {"minutes": I("offline_minutes")}}, "offline"),
+        trig({"trigger": "event", "event_type": "homekit_state_change"}, "apple"),
     ],
     [
+        {"condition": "template", "value_template":
+         "{{ trigger.id != 'apple' or (who in ['apple', 'people'] and trigger.event.data.entity_id in lights "
+         "and trigger.event.data.service in ['turn_on', 'turn_off']) }}"},
+        {"variables": {"light": "{{ trigger.event.data.entity_id if trigger.id == 'apple' else trigger.entity_id }}"}},
+        {"variables": {"pool": "{% if trigger.id == 'apple' %}" + APPLE_POOL + "{% endif %}"}},
         {"variables": {"spk": LUX_SPK}},
         {"condition": "template", "value_template": "{{ spk | count > 0 }}"},
         {"choose": [
@@ -877,12 +948,14 @@ lux = blueprint(
                      {"condition": "template", "value_template": LUX_WHO},
                  ]),
             when("offline", play("offline_clips", gate="offline_on", target="spk")),
-        ]},
+            when("apple", play("pool", target="spk"),
+                 conds=[{"condition": "template", "value_template": "{{ pool | trim != '' }}"}]),
+        ], "default": [{"stop": "Nothing to say, so no pause before the next line either"}]},
         {"delay": {"seconds": I("cooldown")}},
     ],
     "single",
     {
-        "fallback_speakers": I("fallback_speakers"), "who": I("who"), "voice_user": I("voice_user"),
+        "lights": I("lights"), "fallback_speakers": I("fallback_speakers"), "who": I("who"), "voice_user": I("voice_user"),
         "onoff_on": I("onoff_on"), "bright_on": I("bright_on"), "offline_on": I("offline_on"),
         "on_clips": I("on_clips"), "off_clips": I("off_clips"), "brighter_clips": I("brighter_clips"),
         "dimmer_clips": I("dimmer_clips"), "offline_clips": I("offline_clips"),

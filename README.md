@@ -19,6 +19,7 @@
 <p align="center">
   <a href="#step-0-get-home-assistant-skip-if-you-have-it"><b>Get started</b></a> ·
   <a href="#step-3-add-the-characters"><b>Add the characters</b></a> ·
+  <a href="#connect-your-speakers"><b>HomePod and Nest speakers</b></a> ·
   <a href="#what-it-costs"><b>What it costs</b></a> ·
   <a href="#questions"><b>Questions</b></a> ·
   <a href="#made-by"><b>Made by</b></a>
@@ -27,6 +28,15 @@
 > [!NOTE]
 > **Unofficial fan project.** I'm not affiliated with, endorsed by, or connected to Sassy Chap Games, Team17 or *Date Everything!* in any way. I'm just a fan who wanted their dishwasher to flirt back. All characters, voices and names belong to their owners.
 
+## What's new (December 2026)
+
+- **Samsung now charges for the SmartThings API.** Home Assistant's SmartThings connection needs a paid plan ($4.99/month) since December 15, 2026. I switched my appliances to [**LocalThings**](#samsung-appliances-localthings-free), which is free and stays on your home Wi-Fi.
+- **I switched to Apple HomePods.** My Nest speakers are gone, and so is most of Google. Only my Nest thermostat and cameras are still in Google Home. There are full steps for [HomePods](#apple-homepod) and for [Nest speakers](#google-nest-speakers).
+- **The blueprints work with both kinds of setup.** They understand LocalThings and SmartThings, and HomePods and Nest speakers. HomePods start a clip about 3 seconds late, which used to make one line cut off another. That's fixed.
+- **New options:** Lux can react to Siri and the Apple Home app, and Hector only talks while his fan is running unless you say otherwise.
+
+**Already using this kit?** See [Updating from an older version](#updating-from-an-older-version).
+
 ## Meet the cast
 
 | | Character | Your device | What they say |
@@ -34,9 +44,9 @@
 | <img src="assets/dishy.svg" width="72" alt="Dishwasher icon"> | **Dishy** | Dishwasher | An intro and a start line when a wash starts, the Lime Dawn line when the door pops open to dry, a victory line when it's done |
 | <img src="assets/washford.svg" width="72" alt="Washing machine icon"> | **Washford** | Washer | Start lines (heavy loads, cold water and delayed starts get their own), washing and spinning lines, finished lines |
 | <img src="assets/drysdale.svg" width="72" alt="Dryer icon"> | **Drysdale** | Dryer | Start, cooling down, wrinkle care, finished. And he and Washford **talk to each other** when the wet clothes move over. |
-| <img src="assets/hector.svg" width="72" alt="HVAC fan icon"> | **Hector** | Range hood | Fan on and off, smoky kitchen (and a nudge to turn him on), air cleared, filter full, filter cleaned |
+| <img src="assets/hector.svg" width="72" alt="HVAC fan icon"> | **Hector** | Range hood | Fan on and off, smoky kitchen, air cleared, filter full, filter cleaned. He can also ask to be turned on when it gets smoky. |
 | <img src="assets/airyn.svg" width="72" alt="Thermostat icon"> | **Airyn** | Thermostat | Heat/cool switches, too dry or humid, offline and back, filter reminders. Kept quiet on purpose. |
-| <img src="assets/lux.svg" width="72" alt="Light bulb icon"> | **Lux** | Lights | On, off, brighter, dimmer, and complaints when a light is offline. By default only when you use a voice command. |
+| <img src="assets/lux.svg" width="72" alt="Light bulb icon"> | **Lux** | Lights | On, off, brighter, dimmer, and complaints when a light is offline. You pick what sets them off: Siri and Apple Home, Google or Alexa voice commands, or everything. |
 
 Every character has an on/off switch for each kind of line, stays quiet at night (you pick the hours, with a later start on weekends), and picks a random line each time.
 
@@ -46,16 +56,16 @@ Every character has an on/off switch for each kind of line, stays quiet at night
 
 The appliances don't talk themselves. **Home Assistant**, a free smart home manager app, does the talking:
 
-1. Your smart appliances already report what they're doing ("cycle started", "door opened", "filter full") to their own apps, like Samsung SmartThings or Google Nest.
-2. Home Assistant connects to those apps, so it hears every update in one place.
+1. Your smart appliances already know what they're doing ("cycle started", "door opened", "filter full").
+2. Home Assistant connects to them, either straight over your Wi-Fi or through the brand's app, so it hears every update in one place.
 3. When something happens, a rule in Home Assistant picks a matching voice line and plays it on your smart speaker in that room.
 
 This kit gives you those rules (as Home Assistant "blueprints", which are fill-in-the-blanks automations) and a tool to make the voice clips.
 
 ## What you need
 
-- **Smart appliances that already work in their own app.** I used Samsung appliances (in the **SmartThings** app) and a **Google Nest** thermostat. If you can see your dishwasher's cycle in its app, you're probably good. Other brands can work too, they just weren't tested.
-- **A smart speaker.** Lots of kinds work: **Google Nest / Google Home** speakers, **Apple HomePod** and **Apple TV**, **Sonos**, Chromecast speakers, and most other speakers that can connect to Home Assistant. (Sorry, Alexa fans: **Amazon Echo speakers don't work.** Amazon doesn't let Home Assistant play your own sound clips on them.)
+- **Smart appliances that already work in their own app.** I use Samsung appliances and a **Google Nest** thermostat. If you can see your dishwasher's cycle in its app, you're probably good. Other brands can work too, they just weren't tested.
+- **A smart speaker.** **Apple HomePod** (what I use now) and **Google Nest / Google Home** speakers (what I used before) both have full steps below. **Apple TV**, **Sonos**, Chromecast speakers and most other speakers that can connect to Home Assistant should work too. (Sorry, Alexa fans: **Amazon Echo speakers don't work.** Amazon doesn't let Home Assistant play your own sound clips on them.)
 - **Home Assistant**, the free app that ties it all together. Don't have it yet? Step 0 walks you through it.
 - **A computer** (Mac, Windows or Linux) for about 15 minutes to make the voice clips.
 
@@ -65,12 +75,14 @@ The kit and Home Assistant itself are **free**. Some of the connections to your 
 
 | What | Cost | Who needs it |
 |---|---|---|
-| **Samsung SmartThings API** | **$4.99/month**, [announced by Samsung](https://blog.smartthings.com/smartthings-updates/a-new-enhanced-smartthings-api-experience/) to start around October 2026 (free until then) | Samsung appliances (Dishy, Washford, Drysdale, Hector) connected through the SmartThings integration |
+| **LocalThings** | **Free** | Samsung appliances (Dishy, Washford, Drysdale, Hector). This is what I use. |
+| **Samsung SmartThings API** | **$4.99/month** plus tax ([Samsung's plans](https://developer.smartthings.com/smartthingsapi)). It used to be free. | Samsung appliances, only if LocalThings doesn't work with yours |
+| **Music Assistant** | **Free** | Apple HomePods |
 | **Google Nest Device Access** | **$5 one time**, paid to Google ([details](https://www.home-assistant.io/integrations/nest/)) | Google Nest thermostats (Airyn) |
-| **Home Assistant Cloud** | **$6.50/month** or $65/year, 31-day free trial ([pricing](https://www.nabucasa.com/pricing/)) | Only if you want Lux to react to "Hey Google" voice commands. Optional, and it supports the Home Assistant project. |
+| **Home Assistant Cloud** | **$6.50/month** or $65/year, 31-day free trial ([pricing](https://www.nabucasa.com/pricing/)) | Only if you want Lux to react to "Hey Google" or Alexa voice commands. Siri doesn't need it. Optional, and it supports the Home Assistant project. |
 | **A box to run Home Assistant on** | About **$199** for a Home Assistant Green, or free on a computer you already have | Everyone who doesn't have Home Assistant yet (see Step 0) |
 
-**A free alternative to the SmartThings fee:** [**LocalThings**](https://github.com/mbillow/localthings) is a free, open-source Home Assistant integration that talks to newer Samsung appliances (roughly 2022 and later) directly over your home Wi-Fi, without Samsung's paid cloud. It covers washers, dryers, dishwashers, range hoods and more, and installs through HACS. Heads up: **I haven't tried it myself.** People on r/homeassistant recommended it. These blueprints were built on the SmartThings sensors, so with LocalThings you may need to pick different sensors, or the states may have different names. If you get it working, please share how!
+**About the SmartThings fee:** the SmartThings *app* is still free. What costs money is letting Home Assistant read your appliances through Samsung's cloud. Without a paid plan, that connection [stopped working on December 15, 2026](https://community.smartthings.com/t/changes-to-the-smartthings-integration-for-home-assistant-what-s-happening-and-what-you-need-to-do/311942). LocalThings skips Samsung's cloud and talks to the appliances over your own Wi-Fi.
 
 ## Step 0: Get Home Assistant (skip if you have it)
 
@@ -105,28 +117,112 @@ Not sure? **Get the Green.** Every option is also on the [official installation 
 3. Click **Create my smart home**, make an account (just for your house, it doesn't leave your home), and set your location.
 4. Home Assistant shows devices it already found on your Wi-Fi. Add the ones you want.
 
-### Connect your appliances and speakers
+### Connect your appliances
 
 In Home Assistant, a connection to another app or brand is called an **integration**. You add each one like this: **Settings** (bottom left) > **Devices & services** > **Add integration** (bottom right) > type the brand name > follow the steps. Often it already shows up at the top under **Discovered**, and you only click **Add**.
 
-Add the ones for what you have:
+| You have | Add this integration | Notes |
+|---|---|---|
+| Samsung dishwasher, washer, dryer or range hood (Dishy, Washford, Drysdale, Hector) | **LocalThings** | Free. [Steps below](#samsung-appliances-localthings-free). |
+| Google Nest thermostat (Airyn) | **Google Nest** | The trickiest one. Google charges a one-time **$5** fee and makes you set up a "developer" project. Follow the [official Nest guide](https://www.home-assistant.io/integrations/nest/) step by step, it takes about 30 minutes. |
+| Ecobee, Honeywell or other thermostat (Airyn) | Search the brand name | Most popular thermostats have one. |
+| Smart lights (Lux) | Search the brand name (Philips Hue, Lutron, TP-Link Kasa, and so on) | If your lights already work with Apple Home, Google Home or Alexa, there's usually one. |
+
+#### Samsung appliances: LocalThings (free)
+
+[**LocalThings**](https://github.com/mbillow/localthings) is a free, open-source integration made by a volunteer. It works with most Samsung appliances from about 2022 and later, and some older ones.
+
+1. Set up each appliance in Samsung's free **SmartThings app** first, if you haven't yet. That's what puts it on your Wi-Fi. **Leave it in the app afterwards.** If you remove an appliance from SmartThings, it forgets your Wi-Fi.
+2. Install [**HACS**](https://hacs.xyz/docs/use/), the free store for community integrations, if you don't have it.
+3. In **HACS**, search for **LocalThings**, click **Download**, then restart Home Assistant (**Settings > System**, power button at the top right).
+4. Find the appliance's **IP address** (it looks like `192.168.1.50`). Your router's app or web page lists every device with its address. While you're there, **reserve** that address for the appliance so it doesn't change later.
+5. In Home Assistant: **Settings > Devices & services > Add integration > LocalThings**, and type in the IP address.
+6. Repeat step 5 for each appliance.
+
+If it says the appliance needs a token or a certificate, or it can't connect, look at the [LocalThings guide](https://github.com/mbillow/localthings#readme). Some older models need extra steps.
+
+<details>
+<summary><b>I'd rather pay for SmartThings</b></summary>
+
+That works too, the blueprints understand both. You need Samsung's paid **Developer** plan ([$4.99/month](https://developer.smartthings.com/smartthingsapi)), then add the **SmartThings** integration in Home Assistant and follow the [official guide](https://www.home-assistant.io/integrations/smartthings/). Samsung doesn't sell the plan in every country.
+</details>
+
+<details>
+<summary><b>I'm moving from SmartThings to LocalThings. What changes?</b></summary>
+
+Some sensors have new names. Open each character's automation and pick the new ones:
+
+| Character | In SmartThings | In LocalThings |
+|---|---|---|
+| Dishy, Washford, Drysdale | Machine state | **Machine state** |
+| Dishy, Washford, Drysdale | Job state | **Progress** |
+| Dishy | Completion time | **Estimated finish** (LocalThings also has a "Completion time", but that's a number of minutes and won't work) |
+| Hector | Air quality | **Clean level** |
+| Hector | PM2.5 health concern | **PM2.5 air quality** |
+
+The words inside the sensors changed too (`run` became `active`, for example). The blueprints handle that for you. If you made your own automations, check them.
+</details>
+
+### Connect your speakers
+
+#### Apple HomePod
+
+Home Assistant can't play your own sound clips on a HomePod by itself. **Music Assistant**, a free add-on for it, can. It sends the clips over AirPlay.
+
+1. **Let your network play to the HomePod.** On your iPhone, open the **Home** app, tap **...** > **Home Settings** > **Speakers & TV**, and pick **Everyone on the same network** (or **Everyone**). With "Only people sharing this home", the characters stay silent. Don't set a password.
+2. **Install Music Assistant.** In Home Assistant go to **Settings > Apps** (called "Add-ons" in older versions), find **Music Assistant** in the store, install it and press **Start**. No Apps page? Then your Home Assistant runs in Docker, so follow the [Music Assistant guide](https://www.music-assistant.io/installation/).
+3. **Open Music Assistant** and finish its short setup. You don't need to add any music service.
+4. **Check that your HomePods are there.** Look under **Settings > Players** in Music Assistant. They show up on their own. If they don't, make sure the **AirPlay** provider is on, and that Home Assistant and the HomePods are on the same network (not a guest Wi-Fi). If one says **Pairing required**, press **Start setup**.
+5. **Connect it to Home Assistant.** Go to **Settings > Devices & services**. **Music Assistant** shows up under **Discovered**, so click **Add**. If not, add it like any other integration.
+6. **Fix the volume.** In Music Assistant, open each HomePod's settings and find **Announcements**. By default it makes announcements louder than your normal volume. Pick **Do not adjust volume** if you don't want to jump out of your skin.
+7. **Put each speaker in its room.** In Home Assistant, open the speaker under **Settings > Devices & services > Music Assistant** and set its **Area**. Lux uses that to find the right room.
+8. **Test it.** In Home Assistant open **Media**, pick the HomePod at the bottom right, and play any clip (you'll have some after Step 2 below).
+
+Good to know:
+
+- When you fill in a character, pick the HomePod that comes from **Music Assistant**. The same HomePod can show up twice if you also use Home Assistant's **Apple TV** integration, and that copy isn't the one you want.
+- A **stereo pair** is one speaker. If an **Apple TV** plays its sound through HomePods, pick the Apple TV's Music Assistant speaker instead.
+- HomePods take about 3 seconds to start. That's normal.
+- Keep Music Assistant **up to date**. Recent versions fixed problems with playing to newer HomePod software.
+
+#### Google Nest speakers
+
+This is what I used before the HomePods. It's quicker to set up, and you don't need Music Assistant.
+
+1. **Set the speaker up in the Google Home app** first, on the same Wi-Fi as Home Assistant.
+2. In Home Assistant go to **Settings > Devices & services**. **Google Cast** usually shows up under **Discovered**, so click **Add**. If not, click **Add integration** and search for **Google Cast**. All your Nest, Google Home and Chromecast speakers come in at once.
+3. **Put each speaker in its room.** Click the speaker and set its **Area**. Lux uses that to find the right room.
+4. **Check the address.** Go to **Settings > System > Network** and look at the **Home Assistant URL** for your local network. Nest speakers can't open `homeassistant.local` addresses. If you hear the "connected" sound and then nothing, change it to your Home Assistant's IP address, like `http://192.168.1.20:8123`, and reserve that address in your router.
+5. **Test it.** In Home Assistant open **Media**, pick the speaker at the bottom right, and play any clip (you'll have some after Step 2 below).
+
+When you fill in a character, pick the speaker that comes from **Google Cast**. The volume is whatever the speaker is set to.
+
+#### Other speakers
 
 | You have | Add this integration | Notes |
 |---|---|---|
-| Samsung dishwasher, washer, dryer or range hood (Dishy, Washford, Drysdale, Hector) | **SmartThings** | Sign in with your Samsung account. Heads up: Samsung [announced](https://blog.smartthings.com/smartthings-updates/a-new-enhanced-smartthings-api-experience/) it will start charging **$4.99/month** (the SmartThings "Personal Plan") for Home Assistant to connect, starting around October 2026. Free until then. Free alternative: [LocalThings](https://github.com/mbillow/localthings) (see [What it costs](#what-it-costs)). |
-| Google Nest / Google Home speakers or Chromecast | **Google Cast** | Usually shows up under **Discovered** on its own. One click. |
-| Sonos speakers | **Sonos** | Usually discovered on its own. |
-| Apple HomePod or Apple TV | **Music Assistant** | A free Home Assistant app that turns HomePods and Apple TVs into speakers Home Assistant can play to (over AirPlay). Install **Music Assistant** from **Settings > Apps** (called "Add-ons" in older versions), start it, then add the **Music Assistant** integration. AirPlay speakers show up on their own. ([Guide](https://www.music-assistant.io/installation/)) Pick the HomePod's Music Assistant speaker in the character settings. |
+| Sonos | **Sonos** | Usually discovered on its own. |
+| Apple TV and other AirPlay speakers | **Music Assistant** | Same steps as the HomePod. An Apple TV asks you to pair it with a code. |
 | Amazon Echo | Not supported | Amazon blocks custom sound clips on Echo speakers. Use any other speaker for the characters. |
-| Google Nest thermostat (Airyn) | **Google Nest** | The trickiest one. Google charges a one-time **$5** fee and makes you set up a "developer" project. Follow the [official Nest guide](https://www.home-assistant.io/integrations/nest/) step by step, it takes about 30 minutes. |
-| Ecobee, Honeywell or other thermostat (Airyn) | Search the brand name | Most popular thermostats have one. |
-| Smart lights (Lux) | Search the brand name (Philips Hue, Lutron, TP-Link Kasa, and so on) | If your lights already work with Google Home or Alexa, there's usually one. |
 
-**For Lux and voice commands:** if you want Lux to react when you say "Hey Google, turn on the lights", Google Assistant has to control your lights *through* Home Assistant. The easy way is **Home Assistant Cloud** (a paid subscription that also supports the project): **Settings > Home Assistant Cloud**, sign up, then turn on **Google Assistant**. ([Guide](https://www.nabucasa.com/config/google_assistant/)) Don't want that? In the Lux settings, pick **Voice, the app and automations** instead, and they'll talk when you use the Home Assistant app.
+### Voice commands (for Lux)
+
+Lux can react when you ask for the lights. For that, the voice assistant has to control your lights *through* Home Assistant.
+
+**Siri and Apple Home (free):**
+
+1. In Home Assistant: **Settings > Devices & services > Add integration > HomeKit Bridge**, and pick **Light** (and **Switch** if you want).
+2. A code shows up under **Notifications**. On your iPhone, open the **Home** app, tap **+** > **Add Accessory**, and scan it. ([Guide](https://www.home-assistant.io/integrations/homekit/))
+3. If your lights were already in Apple Home, remove the old copies. Otherwise Siri may use those, and Lux won't notice.
+4. In the Lux settings, set **Who makes Lux talk** to **Only Siri and the Apple Home app**. Home Assistant can't tell a Siri command from a tap in the Home app, so Lux reacts to both.
+
+**"Hey Google" or Alexa:** the easy way is **Home Assistant Cloud** (a paid subscription that also supports the project): **Settings > Home Assistant Cloud**, sign up, then turn on **Google Assistant** or **Alexa**. ([Guide](https://www.nabucasa.com/config/google_assistant/)) In the Lux settings, pick **Only Google or Alexa voice commands** and fill in the user ID.
+
+**No voice assistant?** Pick **Voice, Siri, the apps and automations** and Lux talks when you use the Home Assistant app.
 
 ### Check that it worked
 
-Go to **Settings > Devices & services > Devices** and click your dishwasher (or washer, range hood, thermostat). You should see things like **Machine state** and **Job state** changing when you run it. If you see those, you're ready for Step 1.
+Go to **Settings > Devices & services > Devices** and click your dishwasher (or washer, range hood, thermostat). You should see things like **Machine state** and **Progress** (called **Job state** in SmartThings) changing when you run it. If you see those, you're ready for Step 1.
 
 ## Step 1: Make the voice clips
 
@@ -204,6 +300,7 @@ You'll see each clip's name scroll by. When it says **Done**, there's a new `dat
 1. In Home Assistant, open **Media** in the sidebar, then **My media**.
 2. Click **Create folder** (the folder icon) and name it `date_everything`.
 3. Open the folder, click **Upload**, and select all the MP3s from the `date_everything` folder you made.
+4. Play one on your speaker: pick the speaker at the bottom right of the **Media** page, then click a clip. If you hear it, the hard part is over. If not, go back to [Connect your speakers](#connect-your-speakers).
 
 ## Step 3: Add the characters
 
@@ -211,28 +308,47 @@ Click a button to add that character's blueprint to your Home Assistant:
 
 | | Character | Add it |
 |:---:|---|---|
-| <img src="assets/dishy.svg" width="48" alt=""> | **Dishy** | [![Import Dishy](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FSeriousBug%2Fdate-everything-home-assistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fdishy.yaml) |
-| <img src="assets/washford.svg" width="48" alt=""> | **Washford & Drysdale** | [![Import Washford and Drysdale](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FSeriousBug%2Fdate-everything-home-assistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fwashford_drysdale.yaml) |
-| <img src="assets/hector.svg" width="48" alt=""> | **Hector** | [![Import Hector](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FSeriousBug%2Fdate-everything-home-assistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fhector.yaml) |
-| <img src="assets/airyn.svg" width="48" alt=""> | **Airyn** | [![Import Airyn](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FSeriousBug%2Fdate-everything-home-assistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fairyn.yaml) |
-| <img src="assets/lux.svg" width="48" alt=""> | **Lux** | [![Import Lux](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FSeriousBug%2Fdate-everything-home-assistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flux.yaml) |
+| <img src="assets/dishy.svg" width="48" alt=""> | **Dishy** | [![Import Dishy](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fariazure%2Fdate-everything-home-assistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fdishy.yaml) |
+| <img src="assets/washford.svg" width="48" alt=""> | **Washford & Drysdale** | [![Import Washford and Drysdale](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fariazure%2Fdate-everything-home-assistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fwashford_drysdale.yaml) |
+| <img src="assets/hector.svg" width="48" alt=""> | **Hector** | [![Import Hector](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fariazure%2Fdate-everything-home-assistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fhector.yaml) |
+| <img src="assets/airyn.svg" width="48" alt=""> | **Airyn** | [![Import Airyn](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fariazure%2Fdate-everything-home-assistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fairyn.yaml) |
+| <img src="assets/lux.svg" width="48" alt=""> | **Lux** | [![Import Lux](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fariazure%2Fdate-everything-home-assistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flux.yaml) |
 
 The buttons don't work for you? In Home Assistant go to **Settings > Automations & scenes > Blueprints > Import blueprint** and paste the link to the file in [`blueprints/automation`](blueprints/automation).
 
 Then for each one:
 
 1. Go to **Settings > Automations & scenes > Blueprints**, click the character, and you get a new automation to fill in.
-2. Pick your appliance's sensors and your speaker. For Samsung appliances in SmartThings, the sensors are called **Machine state** and **Job state** on the appliance's device page.
+2. Pick your appliance's sensors and your speaker. For Samsung appliances, the sensors are called **Machine state** and **Progress** in LocalThings, or **Machine state** and **Job state** in SmartThings. The text under each field says which one it wants.
 3. Look through **Options** and turn off anything you don't want. The **Voice lines** section lists which clips play when. You can delete or add file names there.
 4. **Save.** Now run your dishwasher (or turn on your range hood) and listen.
 
 ### Notes per character
 
-- **Dishy:** add the **Completion time** sensor too, or he can't say the Lime Dawn line when the door opens. Short cycles like Pre-Blast stay silent. If Home Assistant restarts mid-wash, that wash is quiet.
-- **Washford & Drysdale:** the "handoff" duo plays when the dryer starts within 90 minutes of the washer finishing. If both run at once, they flirt.
-- **Hector:** the smoky-air lines need the range hood's air quality sensors. Without them he only talks for fan on/off and running long.
-- **Airyn:** for filter reminders, create a **Date** helper (Settings > Devices & services > Helpers > Create helper > Date and/or time, date only) and set it to when you last changed the filter. Add a **Button** helper too, and press it after each new filter.
-- **Lux:** they talk on the speaker in the light's room. That's the speaker in the same area, or a speaker with the room's name in its name ("Living Room speaker"). With **Only voice commands**, add your voice assistant's user ID (see the field's description). Prefer they react to the app too? Pick the second option.
+- **Dishy:** add the finish time sensor too, or he can't say the Lime Dawn line when the door opens. It's **Estimated finish** in LocalThings and **Completion time** in SmartThings. Short cycles like Pre Blast stay silent if you also pick the **Cycle** select. LocalThings shows cycles as codes (`07` is Pre Blast on mine), and yours may differ. If Home Assistant restarts mid-wash, that wash is quiet.
+- **Washford & Drysdale:** the "handoff" duo plays when the dryer starts within 90 minutes of the washer finishing. If both run at once, they flirt. With LocalThings, add **Delay end** (washer) and **Wrinkle prevent active** (dryer) for the delayed start and wrinkle care lines.
+- **Hector:** the smoky-air lines need the range hood's air quality sensors (**Clean level** and **PM2.5 air quality** in LocalThings). Without them he only talks for fan on/off and running long. He stays quiet about smoke while the fan is off, unless you turn on **Ask to be turned on when it's smoky**.
+- **Airyn:** for filter reminders, create a **Date** helper (Settings > Devices & services > Helpers > Create helper > Date and/or time, date only) and set it to when you last changed the filter. Add a **Button** helper too, and press it after each new filter. She stays quiet while the thermostat is off or in Eco mode.
+- **Lux:** they talk on the speaker in the light's room. That's the speaker in the same area, or a speaker with the room's name in its name ("Living Room speaker"). **Who makes Lux talk** decides what sets them off, see [Voice commands](#voice-commands-for-lux). With **Only Google or Alexa voice commands**, add the user ID (the field explains where to find it).
+
+### Updating from an older version
+
+1. Go to **Settings > Automations & scenes > Blueprints**. For each character, open the **three dots** menu and pick **Re-import blueprint**. Your clips and settings stay.
+2. Open each character's automation once and look through the settings. If you moved to LocalThings or to HomePods, pick the new sensors and speakers there.
+3. **Save.**
+
+Two things work differently now: Hector no longer asks to be turned on unless you switch that on, and Airyn is also quiet while the thermostat is off.
+
+## My setup now
+
+In case it helps to see what a working house looks like:
+
+- **Appliances:** Samsung dishwasher, washer, dryer and range hood, all through **LocalThings**. No Samsung API plan.
+- **Speakers:** Apple HomePods, through **Music Assistant**. No Google speakers left.
+- **Thermostat:** a Google Nest, through the **Google Nest** integration. The thermostat and my cameras are the only things still in Google Home.
+- **Who talks where:** Dishy and Hector in the kitchen, Washford and Drysdale in the kitchen and the basement, Airyn in the living room, and Lux in whichever room the light is in.
+
+My own automations started as these blueprints and grew from there, so they're not exactly the same.
 
 ## How the clips were made
 
@@ -245,19 +361,40 @@ I left out the dating, spicy and insulting lines, so the house stays family-frie
 <details>
 <summary><b>Does this cost anything?</b></summary>
 
-The kit and Home Assistant are free. Samsung's planned SmartThings fee, Google's one-time Nest fee, the optional Home Assistant Cloud and a box to run it on can cost money. See [What it costs](#what-it-costs) for the full list, and a free alternative to the SmartThings fee.
+The kit and Home Assistant are free. So are LocalThings (for Samsung appliances) and Music Assistant (for HomePods). Samsung's SmartThings API plan, Google's one-time Nest fee, the optional Home Assistant Cloud and a box to run it on cost money. See [What it costs](#what-it-costs) for the full list.
+</details>
+
+<details>
+<summary><b>My appliances suddenly went quiet in December 2026. Why?</b></summary>
+
+If they were connected through SmartThings, that's Samsung's new fee. Home Assistant's SmartThings connection needs a paid plan since December 15, 2026. Switch to [LocalThings](#samsung-appliances-localthings-free) (free) or pay for the plan.
+</details>
+
+<details>
+<summary><b>I hear nothing on my HomePod. What do I check?</b></summary>
+
+1. In the Home app, **Speakers & TV** access has to be **Everyone on the same network** or **Everyone**.
+2. The character has to use the HomePod from **Music Assistant**, not the one from the Apple TV integration.
+3. Play a clip from **Media** in Home Assistant. If that works, the speaker is fine, so check the character's quiet hours and sensors.
+4. Update Music Assistant.
+</details>
+
+<details>
+<summary><b>Do I need to get rid of Google like you did?</b></summary>
+
+No. Nest speakers still work with this kit, and you can mix them with HomePods.
 </details>
 
 <details>
 <summary><b>My appliances aren't Samsung. Will it work?</b></summary>
 
-Maybe. The laundry and dishwasher characters expect the "Machine state" and "Job state" that Samsung appliances report. Hector works with any range hood or fan that Home Assistant can see (the smoky-air lines need air quality sensors). Airyn works with most thermostats, and Lux with almost any smart light.
+Maybe. The laundry and dishwasher characters expect the machine state and progress that Samsung appliances report. Hector works with any range hood or fan that Home Assistant can see (the smoky-air lines need air quality sensors). Airyn works with most thermostats, and Lux with almost any smart light.
 </details>
 
 <details>
 <summary><b>Can I use my Alexa / Amazon Echo?</b></summary>
 
-Sorry, no. Amazon doesn't let Home Assistant play your own sound clips on Echo speakers. Google Nest, Apple HomePod, Sonos and most other speakers work.
+Sorry, no. Amazon doesn't let Home Assistant play your own sound clips on Echo speakers. Apple HomePod, Google Nest, Sonos and most other speakers work.
 </details>
 
 <details>
@@ -290,8 +427,9 @@ They belong to the game and its voice actors, so the kit only shares the timesta
 **Ari Azure** (Ari Barmore-Genc).
 
 - Reddit: [u/AriAzure](https://www.reddit.com/user/AriAzure/)
+- GitHub: [ariazure](https://github.com/ariazure)
 - Everything else: [linktr.ee/ariazure](https://linktr.ee/ariazure)
 
-I don't have a GitHub account, so my husband is letting me borrow his (that's why this lives under **SeriousBug**). Questions or ideas? Comment on [the Reddit post](https://www.reddit.com/r/DateEverything/comments/1x8lg1o/now_i_get_to_date_my_appliances_no_dateviators/) or message me on Reddit.
+Questions or ideas? [Open an issue](https://github.com/ariazure/date-everything-home-assistant/issues) here, comment on [the Reddit post](https://www.reddit.com/r/DateEverything/comments/1x8lg1o/now_i_get_to_date_my_appliances_no_dateviators/) or message me on Reddit.
 
 The code and blueprints in this repo are MIT licensed (see [LICENSE](LICENSE)). That covers the code only, not the game's audio.

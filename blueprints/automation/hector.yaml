@@ -1,14 +1,14 @@
 blueprint:
   name: Date Everything! Hector (range hood voice lines)
   description: |-
-    Your range hood talks like Hector: lines when the fan turns on and off, when the kitchen gets smoky (and a nudge to turn him on if he's off), when the air clears, when the filter is full and when it gets cleaned. Made for Samsung range hoods in SmartThings, but any fan works for the on/off lines.
+    Your range hood talks like Hector: lines when the fan turns on and off, when the kitchen gets smoky (he can also ask to be turned on, if you want), when the air clears, when the filter is full and when it gets cleaned. Made for Samsung range hoods, through LocalThings or SmartThings, but any fan works for the on/off lines.
 
-    The clips are not included. Make them with the free cutting tool and upload them to Media > My media > date_everything. Guide: https://github.com/SeriousBug/date-everything-home-assistant
+    The clips are not included. Make them with the free cutting tool and upload them to Media > My media > date_everything. Guide: https://github.com/ariazure/date-everything-home-assistant
   domain: automation
   author: Ari Barmore-Genc
   homeassistant:
     min_version: 2024.10.0
-  source_url: https://github.com/SeriousBug/date-everything-home-assistant/blob/main/blueprints/automation/hector.yaml
+  source_url: https://github.com/ariazure/date-everything-home-assistant/blob/main/blueprints/automation/hector.yaml
   input:
     fan:
       name: Range hood fan
@@ -30,15 +30,15 @@ blueprint:
       icon: mdi:fan
       input:
         air_quality:
-          name: Air quality index sensor (optional)
-          description: SmartThings "Air quality" sensor (1 = good, 4 = bad).
+          name: Air quality sensor (optional)
+          description: LocalThings calls it "Clean level" (good to very poor). SmartThings calls it "Air quality" (1 to 4).
           default: ''
           selector:
             entity:
               filter:
                 domain: sensor
         aq_level:
-          name: Smoky at this air quality index or higher
+          name: Smoky at this air quality level or higher
           default: 3
           selector:
             number:
@@ -47,9 +47,10 @@ blueprint:
               step: 1
               unit_of_measurement: ''
               mode: box
+          description: 1 = good, 2 = normal, 3 = poor, 4 = very poor.
         pm25_concern:
-          name: PM2.5 health concern sensor (optional)
-          description: Reacts faster than the air quality index while you cook.
+          name: PM2.5 sensor (optional)
+          description: Reacts faster than the air quality sensor while you cook. LocalThings calls it "PM2.5 air quality". SmartThings calls it "PM2.5 health concern".
           default: ''
           selector:
             entity:
@@ -75,7 +76,7 @@ blueprint:
               mode: box
         filter_button:
           name: Filter reset button (optional)
-          description: Pressing it plays a thank-you line.
+          description: Pressing it plays a thank-you line. LocalThings calls it "Reset hood filter".
           default: ''
           selector:
             entity:
@@ -99,6 +100,12 @@ blueprint:
         air_on:
           name: Smoky air lines
           default: true
+          selector:
+            boolean: {}
+          description: While the fan is running.
+        nudge_on:
+          name: Ask to be turned on when it's smoky and the fan is off
+          default: false
           selector:
             boolean: {}
         filter_on:
@@ -226,7 +233,7 @@ triggers:
     minutes: !input 'long_minutes'
   id: long
 - trigger: template
-  value_template: '{{ (aq != '''' and states(aq) | float(0) >= aq_level) or (pm != '''' and states(pm) in [''unhealthy'', ''very_unhealthy'', ''hazardous'']) }}'
+  value_template: '{{ (aq != '''' and {''good'': 1, ''normal'': 2, ''poor'': 3, ''very_poor'': 4}.get(states(aq), states(aq)) | float(0) >= aq_level) or (pm != '''' and states(pm) in [''unhealthy'', ''very_unhealthy'', ''hazardous'', ''poor'', ''very_poor'']) }}'
   for:
     minutes: 1
   id: air_bad
@@ -249,6 +256,7 @@ variables:
   awake_until: !input 'awake_until'
   fan: !input 'fan'
   air_on: !input 'air_on'
+  nudge_on: !input 'nudge_on'
   onoff_on: !input 'onoff_on'
   filter_on: !input 'filter_on'
   long_on: !input 'long_on'
@@ -278,23 +286,34 @@ actions:
       then:
       - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ on_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ speakers }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1
   - conditions:
     - condition: trigger
       id: fan_off
@@ -312,23 +331,34 @@ actions:
       then:
       - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ off_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ speakers }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1
   - conditions:
     - condition: trigger
       id: long
@@ -343,29 +373,40 @@ actions:
       then:
       - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ long_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ speakers }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1
   - conditions:
     - condition: trigger
       id: air_bad
     sequence:
     - condition: template
-      value_template: '{{ air_on }}'
+      value_template: '{{ air_on and (nudge_on or is_state(fan, ''on'')) }}'
     - if:
       - condition: state
         entity_id: !input 'fan'
@@ -379,23 +420,34 @@ actions:
         then:
         - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
           timeout:
-            seconds: 45
+            seconds: 30
           continue_on_timeout: true
         - variables:
             clip: '{{ air_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+            sent_at: '{{ now().timestamp() }}'
         - action: media_player.play_media
           target:
             entity_id: '{{ speakers }}'
           data:
             media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
             media_content_type: music
+            announce: true
           continue_on_error: true
+        - alias: The call came straight back, so wait for the clip to start and end
+          if:
+          - condition: template
+            value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+          then:
+          - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+            timeout:
+              seconds: 8
+            continue_on_timeout: true
+          - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+            timeout:
+              seconds: 30
+            continue_on_timeout: true
         - delay:
-            seconds: 2
-        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-          timeout:
-            seconds: 60
-          continue_on_timeout: true
+            seconds: 1
       else:
       - if:
         - condition: template
@@ -405,27 +457,38 @@ actions:
         then:
         - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
           timeout:
-            seconds: 45
+            seconds: 30
           continue_on_timeout: true
         - variables:
             clip: '{{ nudge_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+            sent_at: '{{ now().timestamp() }}'
         - action: media_player.play_media
           target:
             entity_id: '{{ speakers }}'
           data:
             media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
             media_content_type: music
+            announce: true
           continue_on_error: true
+        - alias: The call came straight back, so wait for the clip to start and end
+          if:
+          - condition: template
+            value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+          then:
+          - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+            timeout:
+              seconds: 8
+            continue_on_timeout: true
+          - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+            timeout:
+              seconds: 30
+            continue_on_timeout: true
         - delay:
-            seconds: 2
-        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-          timeout:
-            seconds: 60
-          continue_on_timeout: true
+            seconds: 1
     - alias: Wait for the air to clear
       wait_for_trigger:
       - trigger: template
-        value_template: '{{ (aq == '''' or states(aq) | float(9) <= 2) and (pm == '''' or states(pm) in [''good'', ''moderate'']) and (aq != '''' or pm != '''') }}'
+        value_template: '{{ (aq == '''' or {''good'': 1, ''normal'': 2, ''poor'': 3, ''very_poor'': 4}.get(states(aq), states(aq)) | float(9) <= 2) and (pm == '''' or states(pm) in [''good'', ''moderate'', ''normal'']) and (aq != '''' or pm != '''') }}'
         for:
           minutes: 10
       timeout:
@@ -433,29 +496,42 @@ actions:
       continue_on_timeout: false
     - if:
       - condition: template
+        value_template: '{{ nudge_on or is_state(fan, ''on'') }}'
+      - condition: template
         value_template: '{% set n = now().strftime(''%H:%M:%S'') %}{% set s = weekend_awake_from if now().weekday() >= 5 else awake_from %}{% if s <= awake_until %}{{ s <= n < awake_until }}{% else %}{{ n >= s or n < awake_until }}{% endif %}'
       - condition: template
         value_template: '{{ (clear_clips | default('''')).split('','') | map(''trim'') | reject(''eq'', '''') | list | count > 0 }}'
       then:
       - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ clear_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ speakers }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1
   - conditions:
     - condition: trigger
       id: filter_full
@@ -481,23 +557,34 @@ actions:
       then:
       - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ filter_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ speakers }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1
   - conditions:
     - condition: trigger
       id: filter_reset
@@ -512,23 +599,34 @@ actions:
       then:
       - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ filter_done_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ speakers }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1
   - conditions:
     - condition: trigger
       id: button
@@ -545,20 +643,31 @@ actions:
       then:
       - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
         timeout:
-          seconds: 45
+          seconds: 30
         continue_on_timeout: true
       - variables:
           clip: '{{ filter_done_clips.split('','') | map(''trim'') | reject(''eq'', '''') | list | random }}'
+          sent_at: '{{ now().timestamp() }}'
       - action: media_player.play_media
         target:
           entity_id: '{{ speakers }}'
         data:
           media_content_id: media-source://media_source/local/{{ folder }}/{{ clip }}
           media_content_type: music
+          announce: true
         continue_on_error: true
+      - alias: The call came straight back, so wait for the clip to start and end
+        if:
+        - condition: template
+          value_template: '{{ now().timestamp() - sent_at < 2.5 }}'
+        then:
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count > 0 }}'
+          timeout:
+            seconds: 8
+          continue_on_timeout: true
+        - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
+          timeout:
+            seconds: 30
+          continue_on_timeout: true
       - delay:
-          seconds: 2
-      - wait_template: '{{ speakers | select(''is_state'', ''playing'') | list | count == 0 }}'
-        timeout:
-          seconds: 60
-        continue_on_timeout: true
+          seconds: 1

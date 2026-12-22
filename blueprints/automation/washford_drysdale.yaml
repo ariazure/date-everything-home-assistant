@@ -410,9 +410,9 @@ actions:
     sequence:
     - delay:
         seconds: 20
-    - alias: Only a real cycle (powering on with no cycle stays silent)
+    - alias: Only a real load (powering on with no cycle, or cleaning the drum, stays silent)
       condition: template
-      value_template: '{{ states(wj) not in [''none'', ''idle'', ''unknown'', ''unavailable'', ''finish'', ''finished''] and (trigger.id not in [''washer_again'', ''dryer_again''] or (now() - states[wm].last_changed).total_seconds() > 60) }}'
+      value_template: '{{ states(wj) not in [''none'', ''idle'', ''unknown'', ''unavailable'', ''finish'', ''finished'', ''drumcleaning''] and (trigger.id not in [''washer_again'', ''dryer_again''] or (now() - states[wm].last_changed).total_seconds() > 60) }}'
     - condition: template
       value_template: '{{ start_on }}'
     - choose:
@@ -698,6 +698,8 @@ actions:
   - conditions:
     - condition: trigger
       id: washer_pause
+    - condition: template
+      value_template: '{{ states(wj) not in [''drumcleaning''] }}'
     sequence:
     - if:
       - condition: template
@@ -740,6 +742,9 @@ actions:
   - conditions:
     - condition: trigger
       id: washer_end
+    - alias: Not after a cleaning cycle, and not when the washer only reconnected
+      condition: template
+      value_template: '{{ trigger.from_state is not none and trigger.from_state.state not in [''drumcleaning'', ''none'', ''idle'', ''unknown'', ''unavailable''] }}'
     sequence:
     - if:
       - condition: template
@@ -795,7 +800,7 @@ actions:
     - choose:
       - conditions:
         - condition: template
-          value_template: '{{ duo_on and not (states(wm) in [''run'', ''active'', ''pause''] and states(wj) not in [''none'', ''idle'', ''unknown'', ''unavailable'', ''finish'', ''finished'', ''delay_wash'', ''delaywash'']) and states[wm] is not none and states[wj] is not none and (now() - ([states[wm].last_changed, states[wj].last_changed] | max)).total_seconds() < 5400 }}'
+          value_template: '{{ duo_on and not (states(wm) in [''run'', ''active'', ''pause''] and states(wj) not in [''none'', ''idle'', ''unknown'', ''unavailable'', ''finish'', ''finished'', ''delay_wash'', ''delaywash'', ''drumcleaning'']) and states(wj) not in [''drumcleaning''] and states[wm] is not none and states[wj] is not none and (now() - ([states[wm].last_changed, states[wj].last_changed] | max)).total_seconds() < 5400 }}'
         sequence:
         - if:
           - condition: template
@@ -835,7 +840,7 @@ actions:
               seconds: 1
       - conditions:
         - condition: template
-          value_template: '{{ duo_on and states(wm) in [''run'', ''active'', ''pause''] and states(wj) not in [''none'', ''idle'', ''unknown'', ''unavailable'', ''finish'', ''finished'', ''delay_wash'', ''delaywash''] }}'
+          value_template: '{{ duo_on and states(wm) in [''run'', ''active'', ''pause''] and states(wj) not in [''none'', ''idle'', ''unknown'', ''unavailable'', ''finish'', ''finished'', ''delay_wash'', ''delaywash'', ''drumcleaning''] }}'
         sequence:
         - if:
           - condition: template

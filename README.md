@@ -34,6 +34,7 @@
 - **I switched to Apple HomePods.** My Nest speakers are gone, and so is most of Google. Only my Nest thermostat and cameras are still in Google Home. There are full steps for [HomePods](#apple-homepod) and for [Nest speakers](#google-nest-speakers).
 - **The blueprints work with both kinds of setup.** They understand LocalThings and SmartThings, and HomePods and Nest speakers. HomePods start a clip about 3 seconds late, which used to make one line cut off another. That's fixed.
 - **New options:** Lux can react to Siri and the Apple Home app, and Hector only talks while his fan is running unless you say otherwise.
+- **Cleaning the washer is quiet now.** Washford used to say the laundry was done after a Self Clean. With LocalThings they stay silent for it.
 
 **Already using this kit?** See [Updating from an older version](#updating-from-an-older-version).
 
@@ -326,7 +327,7 @@ Then for each one:
 ### Notes per character
 
 - **Dishy:** add the finish time sensor too, or he can't say the Lime Dawn line when the door opens. It's **Estimated finish** in LocalThings and **Completion time** in SmartThings. Short cycles like Pre Blast stay silent if you also pick the **Cycle** select. LocalThings shows cycles as codes (`07` is Pre Blast on mine), and yours may differ. If Home Assistant restarts mid-wash, that wash is quiet.
-- **Washford & Drysdale:** the "handoff" duo plays when the dryer starts within 90 minutes of the washer finishing. If both run at once, they flirt. With LocalThings, add **Delay end** (washer) and **Wrinkle prevent active** (dryer) for the delayed start and wrinkle care lines.
+- **Washford & Drysdale:** the "handoff" duo plays when the dryer starts within 90 minutes of the washer finishing. If both run at once, they flirt. With LocalThings, add **Delay end** (washer) and **Wrinkle prevent active** (dryer) for the delayed start and wrinkle care lines. With LocalThings, Washford stays silent while the drum cleans itself. SmartThings doesn't say when a cycle is a cleaning one, so there you may still hear them. If you start the dryer within 90 minutes of a cleaning cycle, the handoff can still play.
 - **Hector:** the smoky-air lines need the range hood's air quality sensors (**Clean level** and **PM2.5 air quality** in LocalThings). Without them he only talks for fan on/off and running long. He stays quiet about smoke while the fan is off, unless you turn on **Ask to be turned on when it's smoky**.
 - **Airyn:** for filter reminders, create a **Date** helper (Settings > Devices & services > Helpers > Create helper > Date and/or time, date only) and set it to when you last changed the filter. Add a **Button** helper too, and press it after each new filter. She stays quiet while the thermostat is off or in Eco mode.
 - **Lux:** they talk on the speaker in the light's room. That's the speaker in the same area, or a speaker with the room's name in its name ("Living Room speaker"). **Who makes Lux talk** decides what sets them off, see [Voice commands](#voice-commands-for-lux). With **Only Google or Alexa voice commands**, add the user ID (the field explains where to find it).

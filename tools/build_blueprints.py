@@ -138,6 +138,7 @@ STOPPED = ["stop", "idle"]
 NO_JOB = ["none", "idle", "unknown", "unavailable"]
 DELAYED = ["delay_wash", "delaywash"]
 FINISHED = ["finish", "finished"]
+CLEANING = ["drumcleaning"]            # LocalThings only. A cleaning cycle has no laundry in it.
 
 AWAKE = (
     "{% set n = now().strftime('%H:%M:%S') %}"
@@ -369,7 +370,7 @@ write("dishy.yaml", dishy)
 # Washford & Drysdale
 # =====================================================================
 
-WASHER_ACTIVE = "states(wm) in %s and states(wj) not in %s" % (RUNNING + ["pause"], NO_JOB + FINISHED + DELAYED)
+WASHER_ACTIVE = "states(wm) in %s and states(wj) not in %s" % (RUNNING + ["pause"], NO_JOB + FINISHED + DELAYED + CLEANING)
 DRYER_ACTIVE = "states(dm) in %s and states(dj) not in %s" % (RUNNING + ["pause"], NO_JOB + FINISHED)
 # Some washers keep saying "active" after they finish, so the finish shows in the job, not the machine state.
 WASHER_CHANGED = "[states[wm].last_changed, states[wj].last_changed] | max"
@@ -485,9 +486,9 @@ laundry = blueprint(
     [{"choose": [
         when(["washer_run", "washer_delay_over", "washer_again"],
              {"delay": {"seconds": 20}},
-             {"alias": "Only a real cycle (powering on with no cycle stays silent)",
+             {"alias": "Only a real load (powering on with no cycle, or cleaning the drum, stays silent)",
               "condition": "template",
-              "value_template": "{{ states(wj) not in " + str(NO_JOB + FINISHED) + " and " + NEW_LOAD % "wm" + " }}"},
+              "value_template": "{{ states(wj) not in " + str(NO_JOB + FINISHED + CLEANING) + " and " + NEW_LOAD % "wm" + " }}"},
              {"condition": "template", "value_template": "{{ start_on }}"},
              {"choose": [
                  {"conditions": [{"condition": "template", "value_template":
@@ -505,8 +506,13 @@ laundry = blueprint(
              ]}),
         when("washer_wash", play("w_wash", gate="stage_on")),
         when("washer_spin", play("w_spin", gate="stage_on")),
-        when("washer_pause", play("w_pause", gate="stage_on")),
-        when("washer_end", play("w_end", gate="end_on")),
+        when("washer_pause", play("w_pause", gate="stage_on"),
+             conds=[{"condition": "template", "value_template": "{{ states(wj) not in " + str(CLEANING) + " }}"}]),
+        when("washer_end", play("w_end", gate="end_on"),
+             conds=[{"alias": "Not after a cleaning cycle, and not when the washer only reconnected",
+                     "condition": "template",
+                     "value_template": "{{ trigger.from_state is not none and trigger.from_state.state not in "
+                                       + str(CLEANING + NO_JOB) + " }}"}]),
         when(["dryer_run", "dryer_again"],
              {"delay": {"seconds": 10}},
              {"alias": "Only a real drying cycle", "condition": "template",
@@ -514,7 +520,7 @@ laundry = blueprint(
              {"condition": "template", "value_template": "{{ start_on }}"},
              {"choose": [
                  {"conditions": [{"condition": "template", "value_template":
-                                  "{{ duo_on and not (" + WASHER_ACTIVE + ") and states[wm] is not none and states[wj] is not none "
+                                  "{{ duo_on and not (" + WASHER_ACTIVE + ") and states(wj) not in " + str(CLEANING) + " and states[wm] is not none and states[wj] is not none "
                                   "and (now() - (" + WASHER_CHANGED + ")).total_seconds() < 5400 }}"}],
                   "sequence": [play("duo_handoff")]},
                  {"conditions": [{"condition": "template", "value_template": "{{ duo_on and " + WASHER_ACTIVE + " }}"}],

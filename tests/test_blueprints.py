@@ -185,6 +185,39 @@ async def test_laundry_day(house, app):
         house.said(*expected)
 
 
+async def test_cleaning_the_washer_is_not_laundry(house):
+    app = APPS["localthings"]
+    await laundry(house, app)
+    house.set("sensor.wm", app["run"])
+    house.set("sensor.wj", "drumcleaning")
+    await house.run(60)
+    house.set("sensor.wm", "pause")
+    await house.run(30)
+    house.set("sensor.wm", app["run"])
+    await house.run(30)
+    house.set("sensor.dm", app["run"])  # a dryer load meanwhile has nobody to flirt with
+    house.set("sensor.dj", "drying")
+    await house.run(60)
+    house.said("drysdale_start")
+    house.set("sensor.wj", "finish")
+    await house.run(60)
+    house.said("drysdale_start")
+    house.set("sensor.wj", app["weigh"])  # real laundry right after it
+    await house.run(60)
+    house.set("sensor.wj", "rinse")
+    house.set("sensor.wj", "finish")
+    await house.run(60)
+    house.said("drysdale_start", "duo_both", "washford_end")
+
+
+async def test_washer_reconnecting_is_not_a_finish(house, app):
+    await laundry(house, app)
+    house.set("sensor.wj", "unavailable")
+    house.set("sensor.wj", "finish")
+    await house.run(60)
+    house.said()
+
+
 async def test_delayed_start(house, app):
     house.set("number.d", "0")
     await laundry(house, app, delay_end="number.d")

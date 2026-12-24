@@ -115,7 +115,9 @@ async def test_dishy_full_wash(house, app):
     await dishy(house, app)
     house.set("sensor.j", app["pre"])
     house.set("sensor.m", app["run"])
-    house.set("sensor.e", (datetime.fromtimestamp(house.now(), ZoneInfo("UTC")) + timedelta(minutes=20)).isoformat())
+    house.set("sensor.e", (datetime.fromtimestamp(house.now(), ZoneInfo("UTC")) + timedelta(minutes=22)).isoformat())
+    await house.run(50)
+    house.said()
     await house.run(60)
     house.said("dishy_intro", "dishy_start")
     house.set("sensor.j", "drying")
@@ -131,17 +133,34 @@ async def test_dishy_full_wash(house, app):
 async def test_dishy_short_cycle_and_cancel(house, app):
     await dishy(house, app, app["short"])
     house.set("sensor.m", app["run"])
-    await house.run(40)
+    await house.run(100)
     house.said()
     house.set("sensor.m", app["stop"])
     house.set("select.c", "0e")
     house.set("sensor.m", app["run"])
     house.set("sensor.j", "wash")
-    await house.run(60)
+    await house.run(120)
     house.set("sensor.j", app["none"])
     house.set("sensor.m", app["stop"])
     await house.run(60)
     house.said("dishy_intro", "dishy_start")
+
+
+@pytest.mark.parametrize("named", [True, False])
+async def test_dishy_pre_wash_named_late_or_never(house, app, named):
+    await dishy(house, app)
+    house.set("sensor.j", app["pre"])
+    house.set("sensor.m", app["run"])
+    if not named:
+        house.set("sensor.e", (datetime.fromtimestamp(house.now(), ZoneInfo("UTC")) + timedelta(minutes=11)).isoformat())
+    await house.run(26)
+    if named:
+        house.set("select.c", app["short"])
+    await house.run(100)
+    house.set("sensor.e", "unknown")
+    house.set("sensor.j", "finish")
+    await house.run(40)
+    house.said()
 
 
 async def laundry(house, app, **more):

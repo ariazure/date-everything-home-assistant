@@ -1,7 +1,7 @@
 blueprint:
   name: Date Everything! Dishy (dishwasher voice lines)
   description: |-
-    Your dishwasher talks like Dishy. Intro and a start line when a real wash starts, the Lime Dawn line when the door pops open to dry, and a victory line when it finishes. Powering it on and off, or cancelling a cycle, stays silent. Made for Samsung dishwashers, through LocalThings or SmartThings.
+    Your dishwasher talks like Dishy. Intro and a start line a minute after a real wash starts, the Lime Dawn line when the door pops open to dry, and a victory line when it finishes. Powering it on and off, a pre-wash, or cancelling a cycle, stays silent. Made for Samsung dishwashers, through LocalThings or SmartThings.
 
     The clips are not included. Make them with the free cutting tool and upload them to Media > My media > date_everything. Guide: https://github.com/ariazure/date-everything-home-assistant
   domain: automation
@@ -66,7 +66,7 @@ blueprint:
                 domain: select
         skip_courses:
           name: Cycles that stay silent
-          description: 'Separated by commas. SmartThings uses names (pre_blast). LocalThings uses codes, and they can differ per model: 07 is Pre Blast and 90 is Self Clean on mine. To find yours, pick the cycle on the dishwasher and look at the Cycle select in Developer tools > States.'
+          description: 'Separated by commas. SmartThings uses names (pre_blast). LocalThings uses codes, and they can differ per model: 90 is Pre Blast on mine. To find yours, start the cycle, wait half a minute, and look at the Cycle select in Developer tools > States.'
           default: pre_blast, selfSanitize, 07, 90
           selector:
             text: {}
@@ -161,6 +161,8 @@ triggers:
   to:
   - run
   - active
+  for:
+    minutes: 1
 variables:
   speakers: !input 'speakers'
   folder: !input 'folder'
@@ -184,6 +186,9 @@ variables:
 actions:
 - condition: template
   value_template: '{{ course == '''' or states(course) not in (skip_courses.split('','') | map(''trim'') | list) }}'
+- alias: A cycle with under 20 minutes left is only a pre-wash
+  condition: template
+  value_template: '{{ completion == '''' or as_timestamp(states(completion), 0) == 0 or as_timestamp(states(completion), 0) - now().timestamp() >= 1200 }}'
 - if:
   - condition: template
     value_template: '{{ intro_on }}'

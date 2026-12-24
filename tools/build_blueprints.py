@@ -287,8 +287,8 @@ dishy_inputs = {
             "skip_courses": {
                 "name": "Cycles that stay silent",
                 "description": "Separated by commas. SmartThings uses names (pre_blast). LocalThings uses codes, and they can "
-                               "differ per model: 07 is Pre Blast and 90 is Self Clean on mine. To find yours, pick the cycle "
-                               "on the dishwasher and look at the Cycle select in Developer tools > States.",
+                               "differ per model: 90 is Pre Blast on mine. To find yours, start the cycle, wait half a minute, "
+                               "and look at the Cycle select in Developer tools > States.",
                 "default": "pre_blast, selfSanitize, 07, 90",
                 "selector": {"text": {}},
             },
@@ -330,14 +330,20 @@ DOOR_READY = (
 dishy = blueprint(
     "dishy.yaml",
     "Date Everything! Dishy (dishwasher voice lines)",
-    "Your dishwasher talks like Dishy. Intro and a start line when a real wash starts, "
+    "Your dishwasher talks like Dishy. Intro and a start line a minute after a real wash starts, "
     "the Lime Dawn line when the door pops open to dry, and a victory line when it finishes. "
-    "Powering it on and off, or cancelling a cycle, stays silent. Made for Samsung dishwashers, through LocalThings or SmartThings." + DESC_TAIL,
+    "Powering it on and off, a pre-wash, or cancelling a cycle, stays silent. Made for Samsung dishwashers, through LocalThings or SmartThings." + DESC_TAIL,
     dishy_inputs,
-    [{"trigger": "state", "entity_id": I("machine"), "from": STOPPED, "to": RUNNING}],
+    [{"trigger": "state", "entity_id": I("machine"), "from": STOPPED, "to": RUNNING,
+      # The dishwasher can name the wrong cycle for the first half minute.
+      "for": {"minutes": 1}}],
     [
         {"condition": "template",
          "value_template": "{{ course == '' or states(course) not in (skip_courses.split(',') | map('trim') | list) }}"},
+        {"alias": "A cycle with under 20 minutes left is only a pre-wash",
+         "condition": "template",
+         "value_template": "{{ completion == '' or as_timestamp(states(completion), 0) == 0 "
+                           "or as_timestamp(states(completion), 0) - now().timestamp() >= 1200 }}"},
         play("intro_clips", gate="intro_on"),
         {"delay": {"milliseconds": 1500}},
         play("start_clips", gate="start_on"),

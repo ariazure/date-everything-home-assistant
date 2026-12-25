@@ -163,6 +163,32 @@ async def test_dishy_pre_wash_named_late_or_never(house, app, named):
     house.said()
 
 
+@pytest.mark.parametrize("ran_out", [True, False])
+async def test_dishy_door_opened_early_and_at_the_end(house, app, ran_out):
+    def left(minutes):
+        house.set("sensor.e", (datetime.fromtimestamp(house.now(), ZoneInfo("UTC")) + timedelta(minutes=minutes)).isoformat())
+
+    await dishy(house, app)
+    house.set("sensor.j", app["pre"])
+    house.set("sensor.m", app["run"])
+    left(140)
+    await house.run(19)
+    house.set("sensor.m", "pause")
+    await house.run(3)
+    house.set("sensor.m", app["run"])
+    await house.run(110)
+    house.said("dishy_intro", "dishy_start")
+    house.set("sensor.j", "drying")
+    left(6)
+    await house.run((8 if ran_out else 3) * 60)
+    house.said("dishy_intro", "dishy_start", "dishy_door")
+    house.set("sensor.m", app["stop"])  # it never reports "finish"
+    house.set("sensor.j", app["none"])
+    house.set("sensor.e", "unknown")
+    await house.run(60)
+    house.said("dishy_intro", "dishy_start", "dishy_door", *(["dishy_end"] if ran_out else []))
+
+
 async def laundry(house, app, **more):
     for e in ("wm", "dm"):
         house.set(f"sensor.{e}", app["stop"])

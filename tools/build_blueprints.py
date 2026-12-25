@@ -334,7 +334,8 @@ dishy = blueprint(
     "the Lime Dawn line when the door pops open to dry, and a victory line when it finishes. "
     "Powering it on and off, a pre-wash, or cancelling a cycle, stays silent. Made for Samsung dishwashers, through LocalThings or SmartThings." + DESC_TAIL,
     dishy_inputs,
-    [{"trigger": "state", "entity_id": I("machine"), "from": STOPPED, "to": RUNNING,
+    # From "pause" too: opening the door in the first minute pauses the machine.
+    [{"trigger": "state", "entity_id": I("machine"), "from": STOPPED + ["pause"], "to": RUNNING,
       # The dishwasher can name the wrong cycle for the first half minute.
       "for": {"minutes": 1}}],
     [
@@ -350,6 +351,8 @@ dishy = blueprint(
         {"alias": "Wait for the door to open, the finish, or a cancel",
          "wait_template": "{{ (" + DOOR_READY + ") or is_state(job, 'finish') or states(machine) in " + str(STOPPED) + " }}",
          "timeout": {"hours": 6}, "continue_on_timeout": False},
+        {"alias": "Remember when the dishwasher expects to finish",
+         "variables": {"ends_at": "{{ as_timestamp(states(completion), 0) if (" + DOOR_READY + ") else 0 }}"}},
         {"if": [{"condition": "template", "value_template": "{{ " + DOOR_READY + " }}"}],
          "then": [
              play("door_clips", gate="door_on"),
@@ -358,7 +361,10 @@ dishy = blueprint(
          ]},
         {"alias": "A stop right at the end still counts as a finish",
          "wait_template": "{{ is_state(job, 'finish') }}",
-         "timeout": {"seconds": 30}, "continue_on_timeout": False},
+         "timeout": {"seconds": 30}, "continue_on_timeout": True},
+        {"alias": "Finished, or the door was opened once the time was up",
+         "condition": "template",
+         "value_template": "{{ wait.completed or (ends_at | float(0) > 0 and now().timestamp() >= ends_at | float(0)) }}"},
         play("end_clips", gate="end_on"),
     ],
     "single",
